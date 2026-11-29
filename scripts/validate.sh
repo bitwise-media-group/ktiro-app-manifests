@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# Render and validate everything a cluster would apply from this image, once
+# per signing mode and database mode ({keyless,keyed} x {none,cnpg}) of the
+# google tree:
+#   1. kustomize-build manifests/google (common + the google overlay + the
+#      database-cnpg component)
+#   2. substitute cluster-vars AND ktiro-vars the way the seeded
+#      Kustomization does (postBuild.substituteFrom), faithfully to the
+#      controller's roundtrip - so an empty var that would become null on a
+#      cluster becomes null (and fails) here, and a var neither ConfigMap
+#      publishes fails strict substitution (the toolchain's
+#      flux-substitute.sh)
+#   3. render every ResourceSet with sample inputs (flux-operator CLI)
+#   4. kubeconform the results against Flux + flux-operator + CRD schemas
+#      (the toolchain's kubeconform.sh)
+#
+# The image ships no HelmRelease yet; when it deploys ktiro through its
+# charts, the chart values check patchy-app-manifests runs comes with them.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD="$ROOT/.build"
+# The containers archetype's Flux helpers: postBuild substitution with the
+# strict check and null guard, and kubeconform with the house schema catalog.
+HELPERS="$ROOT/.mise/archetypes/containers/scripts"
+rm -rf "$BUILD" && mkdir -p "$BUILD"
+
+command -v kustomize >/dev/null || { echo "kustomize not found" >&2; exit 1; }
+command -v kubeconform >/dev/null || { echo "kubeconform not found" >&2; exit 1; }
+command -v flux-operator >/dev/null || { echo "flux-operator CLI not found" >&2; exit 1; }
+command -v yq >/dev/null || { echo "yq not found" >&2; exit 1; }
+
+# Substitute vars the way kustomize-controller's postBuild does on a real
+# cluster: strict (a bare ${VAR} that neither ConfigMap publishes fails, as it
+# would fail the Kustomization), through the controller's
+# parse/re-serialize/substitute/re-parse round trip, then the null guard (no
+# ${VAR}-bearing scalar may substitute to null -- gate the key absent, use
+# << "${VAR:=}" | quote >>, or move it into a resourcesTemplate block). Each
+# pass runs under only the google env plus ktiro-vars.
+substitute() { # substitute <in-file> <out-file>
+  "$HELPERS/flux-substitute.sh" "$1" "$2"
+}
+
+# Every ResourceSet-bearing source file needs a fixture at
+# tests/inputs/<common|tree|component>/<file>[.<variant>].yaml; each variant
+# renders the same ResourceSet with a different input set.
+render_resourcesets() { # render_resourcesets <tree> <out-dir>
+  local tree="$1" out="$2" src scope file inputs variant vbase
+  for src in "$ROOT/manifests/common"/*.yaml "$ROOT/manifests/$tree"/*.yaml "$ROOT/manifests/components"/*/*.yaml; do
+    grep -q '^kind: ResourceSet$' "$src" || continue
+    scope="$(basename "$(dirname "$src")")"
+    file="$(basename "$src" .yaml)"
+    substitute "$src" "$out/src-$scope-$file.yaml"
+    yq 'select(.kind == "ResourceSet")' "$out/src-$scope-$file.yaml" > "$out/rs-$scope-$file.yaml"
+    [[ -f "$ROOT/tests/inputs/$scope/$file.yaml" ]] || { echo "missing test inputs tests/inputs/$scope/$file.yaml for $src" >&2; exit 1; }
+    for inputs in "$ROOT/tests/inputs/$scope/$file"*.yaml; do
+      vbase="$(basename "$inputs" .yaml)"
+      [[ "$vbase" =~ ^${file}(\.[A-Za-z0-9-]+)?$ ]] || continue
+      variant="$vbase"
+      if ! flux-operator build resourceset -f "$out/rs-$scope-$file.yaml" --inputs-from "$inputs" \
+        > "$out/rendered-$scope-$variant.yaml" 2> "$out/rendered-$scope-$variant.err"; then
+        grep -q "no objects were generated" "$out/rendered-$scope-$variant.err" \
+          || { cat "$out/rendered-$scope-$variant.err" >&2; exit 1; }
+        : > "$out/rendered-$scope-$variant.yaml"
+      fi
+      rm -f "$out/rendered-$scope-$variant.err"
+    done
+  done
+}
+
+run_pass() { # run_pass <tree> <pass>
+  local tree="$1" pass="$2" out
+  out="$BUILD/$tree-$pass"
+  mkdir -p "$out"
+  echo ">> [$tree/$pass] building manifests/$tree"
+  kustomize build "$ROOT/manifests/$tree" > "$out/raw.yaml"
+  substitute "$out/raw.yaml" "$out/deploy.yaml"
+  echo ">> [$tree/$pass] rendering resourcesets with sample inputs"
+  render_resourcesets "$tree" "$out"
+}
+
+# The null guard is the regression fence for a bug class local rendering
+# used to hide; prove it still fires before trusting a green run.
+echo ">> null-guard self-test"
+"$HELPERS/flux-substitute.sh" --self-test
+
+tree=google
+for mode in keyless keyed; do
+  for database in none cnpg; do
+    # Each pass runs in a subshell so one pass's env can never leak into
+    # another's render.
+    (
+      set -a
+      # shellcheck disable=SC1090
+      source "$ROOT/tests/$tree.env"
+      # shellcheck disable=SC1091
+      source "$ROOT/tests/ktiro-vars.env"
+      if [[ "$database" != "none" ]]; then
+        # shellcheck disable=SC1090
+        source "$ROOT/tests/ktiro-vars.$database.env"
+      fi
+      if [[ "$mode" == "keyed" ]]; then
+        # shellcheck disable=SC1090
+        source "$ROOT/tests/$tree.keyed.env"
+      fi
+      set +a
+      run_pass "$tree" "$mode-$database"
+    )
+  done
+done
+
+echo ">> kubeconform"
+# CRD schemas are vendored under tests/schemas (converted from upstream CRDs);
+# refresh with: curl <crd-yaml> | yq -o=json '.spec.versions[0].schema.openAPIV3Schema'
+# Nothing is skipped (KUBECONFORM_SKIP empty): this image ships no CRDs.
+KUBECONFORM_SCHEMAS="$ROOT/tests/schemas" KUBECONFORM_SKIP="" "$HELPERS/kubeconform.sh" \
+  "$BUILD"/*/deploy.yaml "$BUILD"/*/rendered-*.yaml
+
+echo ">> validation clean"
