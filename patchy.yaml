@@ -1,21 +1,81 @@
 # Copyright 2026 BitWise Media Group Ltd
 # SPDX-License-Identifier: MIT
 
-# patchy's configuration for this repo: `patchy build` packages manifests/ as
-# the ktiro application's Flux OCI artifact. Only the build block lives here.
-# The registries and the signing config are never committed: the release
-# workflow's patchy-publish step (bitwise-media-group/github-workflows) writes
-# them from org variables as a lower config layer, and `make build`
-# (`patchy build --all --dry-run`) needs neither.
+# patchy's configuration for this repo, for both of its pipelines:
+#
+#   patchy build    packages manifests/ as the ktiro application's Flux OCI
+#                   artifact (build: below). The release workflow's
+#                   patchy-publish step publishes it.
+#   patchy mirror   mirrors the agent runtime ktiro deploys (kagent, Agent
+#                   Substrate, agentgateway): every charts/*/manifest.yaml is an
+#                   entry, vendored, digest-locked, provenance-verified, scanned
+#                   and published with its images by the release workflow's
+#                   mirror job (ktiro ADR 0010). Nothing lists the entries; the
+#                   tree is the registry.
 #
 # The ktiro image itself is built and signed by bitwise-media-group/ktiro
 # (images/ktiro); this repo only deploys it.
 
+# The registry and signing identity are committed because the mirror needs them
+# everywhere, not only on publish: every images.lock.yaml records its images'
+# target paths, and `patchy mirror validate` regenerates the lock and demands
+# byte-identity. The URL is the artifact-store module's platform_registry
+# output, the same registry flux-containers mirrors into; this repo's entries
+# use their own charts/<entry> and images/<source> paths in it, and nothing
+# here overlaps flux-containers' entries. The release workflow's patchy-publish
+# step writes the same registry and signing from org variables as a lower
+# config layer, which these values shadow with identical ones.
+registries:
+  - name: google
+    url: us-central1-docker.pkg.dev/o-foundation-7e43/platform
+    chartNamespace: charts
+    imageNamespace: images
+    artifactNamespace: artifacts
+
+signing:
+  # Keyless: GitHub Actions OIDC -> Fulcio certificate -> public Rekor entry.
+  provider: keyless
+  keyless:
+    # The identity both pipelines sign as: the manifests artifact (the seed's
+    # signed_identity_subject in modules/google) and every mirrored chart and
+    # image (what the agent runtime namespaces' own policies verify). The
+    # mirror also self-verifies against it, so a sync re-run skips what is
+    # already current and signed.
+    certificateIdentity: https://github.com/bitwise-media-group/ktiro-app-manifests/.github/workflows/release.yaml@refs/heads/main
+    certificateOidcIssuer: https://token.actions.githubusercontent.com
+    tlogUpload: true
+
 scan:
-  # The artifact is unrendered kustomize, not an image; configuration scanning
+  # On for the mirror's images. The manifests entry below turns it off for
+  # itself: the artifact is unrendered kustomize, so its configuration scan
   # runs over the rendered google overlay in lint-kustomize instead, and the
   # ktiro image is scanned where it is built.
-  enabled: false
+  scanners:
+    grype:
+      enabled: true
+    # Chart configuration findings (RBAC breadth, security contexts) are
+    # usually inherent to what an upstream operator chart must do; they
+    # inform review rather than block.
+    kubescape:
+      enabled: true
+      mode: warn
+  failOn: [CRITICAL, HIGH]
+  ignoreUnfixed: true
+  allowlist:
+    # Every allowlist entry must expire within this horizon, so an accepted CVE
+    # is re-reviewed rather than accepted forever.
+    maxDays: 90
+    # The expiry given to new entries when the allowlist is derived. Surviving
+    # entries keep their first date, so regeneration never rolls the clock
+    # forward. Must stay <= maxDays.
+    newDays: 90
+
+mirror:
+  update:
+    # The soak period before a newly published upstream tag is picked up, in
+    # case it is yanked or hot-fixed. Kept short, because it delays fixes too.
+    cooldownDays: 3
+  sourceRegistryRewrites: {}
 
 build:
   # Every tag is immutable:
@@ -38,3 +98,5 @@ build:
       path: manifests
       source: https://github.com/bitwise-media-group/ktiro-app-manifests
       revision: "main@sha1:${GIT_COMMIT}"
+      scan:
+        enabled: false

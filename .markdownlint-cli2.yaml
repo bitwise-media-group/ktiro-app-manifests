@@ -33,3 +33,7 @@ ignores:
   - "CHANGELOG.md"
   # owned by terraform-docs (see the header) - same set as .prettierignore
   - "modules/*/README.md"
+  # vendored upstream charts (their prose is upstream's business), and the
+  # chart reference fragments generated into .build/chart-docs/
+  - "charts/**/vendor/**"
+  - ".build/**"

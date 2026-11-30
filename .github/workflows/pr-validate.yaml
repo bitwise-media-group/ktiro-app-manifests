@@ -1,0 +1,95 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# PR validation — the deep per-entry pipeline gate (the org reusable ci.yaml
+# runs only the cheap repo-wide lint): `patchy mirror validate` regenerates
+# all derived state out-of-tree and demands byte-identity (proves the
+# committed vendor/ matches a fresh upstream pull, rendered/ regenerates
+# identically and the image lock reflects the reviewed chart), then verifies
+# upstream provenance, scans images + config, and lints manifests and
+# allowlists. The summary is uploaded as an artifact; pr-validate-comment.yaml
+# (workflow_run) posts it as a sticky PR comment, because fork PRs get a
+# read-only GITHUB_TOKEN here and pull_request_target is off the table (this
+# job executes PR code).
+name: PR Validate
+
+on:
+  pull_request:
+    paths:
+      - "charts/**"
+      - "artifacts/**"
+      - "patchy.yaml"
+      - "Makefile"
+      - "mise.toml"
+      - "tasks.toml"
+      - ".mise"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+
+      - name: install tools
+        uses: ./.github/actions/pipeline-tools # zizmor: ignore[self-repository] -- actionlint 1.7.12 does not accept $/ yet
+
+      - name: detect changed entries
+        id: entries
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # An entry the pull request removes has nothing left to validate:
+          # keep only the changed entries whose manifest still exists.
+          changed="$(git diff --name-only "origin/$BASE_REF"...HEAD -- charts/ artifacts/ | cut -d/ -f1,2 | sort -u |
+            while read -r dir; do
+              if [ -f "$dir/manifest.yaml" ]; then basename "$dir"; fi
+            done | xargs)"
+          # A patchy.yaml change affects every entry.
+          if ! git diff --quiet "origin/$BASE_REF"...HEAD -- patchy.yaml; then
+            changed="--all"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "changed entries: $changed"
+
+      - name: validate (regen byte-identity + provenance + scan + lint)
+        if: steps.entries.outputs.changed != ''
+        run: |
+          # -o markdown IS the reviewer summary — one section per entry,
+          # fenced detail blocks, "clean ✔" rows — so nothing here parses
+          # anything. The exit code is the gate.
+          echo "## Mirror pipeline validation" > /tmp/summary.md
+          echo >> /tmp/summary.md
+          # shellcheck disable=SC2086 # the entry list is intentionally word-split
+          patchy mirror validate ${{ steps.entries.outputs.changed }} -o markdown \
+            >> /tmp/summary.md || echo "failed=1" >> "$GITHUB_ENV"
+
+      - name: summarize for reviewers
+        if: always() && steps.entries.outputs.changed != ''
+        run: cat /tmp/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Fork PRs run with a read-only GITHUB_TOKEN, so the comment itself is
+      # posted by pr-validate-comment.yaml (workflow_run), which picks up
+      # this artifact.
+      - name: upload summary for comment workflow
+        if: always() && steps.entries.outputs.changed != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-validate-summary
+          path: /tmp/summary.md
+
+      - name: gate
+        if: env.failed == '1'
+        run: |
+          echo '::error::mirror validation failed (see the summary and /tmp/validate.log)'
+          exit 1

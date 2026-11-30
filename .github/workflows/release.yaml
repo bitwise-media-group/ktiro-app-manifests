@@ -7,7 +7,8 @@
 # release + vX.Y.Z tag. There is no .goreleaser.yaml here: the publish job
 # after it runs the patchy-publish action, which publishes every push that cuts
 # no release as an immutable edge build of manifests/ktiro and promotes the
-# newest edge build to vX.Y.Z when a release is cut. The reusable workflow's docs job
+# newest edge build to vX.Y.Z when a release is cut, and the mirror job beside it
+# publishes the agent runtime mirror (charts/). The reusable workflow's docs job
 # sees zensical.toml and publishes the documentation site, built at the release
 # tag, to GitHub Pages (oss.bitwisemedia.uk/ktiro-app-manifests/; needs
 # Settings -> Pages -> Source -> GitHub Actions).
@@ -66,9 +67,10 @@ jobs:
     # The manifests artifact (patchy.yaml), in this repository's own job: a
     # composite action keeps the job's identity, so the artifact is signed as
     # .../ktiro-app-manifests/.github/workflows/release.yaml@refs/heads/main,
-    # the identity clusters verify (the seed's signed_identity_subject). Registries
-    # and signing come from org variables (GOOGLE_MANIFEST_PUBLISHER_SA is this
-    # repository's own); nothing about them is committed.
+    # the identity clusters verify (the seed's signed_identity_subject). The
+    # action writes the registries and signing from org variables
+    # (GOOGLE_MANIFEST_PUBLISHER_SA is this repository's own) beneath
+    # patchy.yaml, which commits the same values for the mirror.
     publish:
         needs: release
         runs-on: ubuntu-latest
@@ -99,3 +101,74 @@ jobs:
                   aws-role: ${{ vars.AWS_MANIFEST_PUBLISHER_ROLE }}
                   aws-region: ${{ vars.AWS_REGION }}
                   signing-kms-key: ${{ vars.SIGNING_KMS_KEY }}
+
+    # The agent runtime mirror (charts/*/manifest.yaml): `patchy mirror sync`
+    # converges the registry onto the merged tree, copying each entry's locked
+    # images by digest and pushing its chart, all signed keylessly as this job,
+    # .../ktiro-app-manifests/.github/workflows/release.yaml@refs/heads/main
+    # (patchy.yaml's signing identity), which the agent runtime namespaces'
+    # policies verify. It is its own job, beside publish, because it waits for
+    # nothing a release cuts: sync is idempotent per tag (an existing chart tag
+    # is never replaced, and images already current and signed are skipped),
+    # so it runs over the whole store on every push and a re-run finishes
+    # whatever a failed run left. Only main may run it: any other ref would
+    # sign with an identity no cluster trusts.
+    mirror:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        concurrency:
+            group: patchy-mirror
+            cancel-in-progress: false
+        permissions:
+            # check out the store
+            contents: read
+            # the GCP login and keyless signing ride the job's OIDC token
+            id-token: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  submodules: true # the toolchain at .mise/ pins patchy, crane and cosign
+
+            - name: install tools
+              uses: ./.github/actions/pipeline-tools # zizmor: ignore[self-repository] -- actionlint 1.7.12 does not accept $/ yet
+
+            - name: authenticate to Google Cloud
+              id: auth
+              uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+              with:
+                  workload_identity_provider: ${{ vars.GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+                  # this repository's own publisher, whose writer grant covers
+                  # the whole platform repository (charts/ and images/ too)
+                  service_account: ${{ vars.GOOGLE_MANIFEST_PUBLISHER_SA }}
+                  token_format: access_token
+
+            - name: login to Artifact Registry
+              env:
+                  ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+              run: |
+                  # One docker-keychain login covers everything patchy does:
+                  # image copies, chart pushes and signing all read it. -e fails
+                  # the step if the registry entry moves, rather than logging in
+                  # to "null" and leaving every registry call anonymous.
+                  host="$(yq -e '.registries[] | select(.name == "google") | .url | split("/") | .[0]' patchy.yaml)"
+                  crane auth login "$host" --username oauth2accesstoken --password-stdin <<<"$ACCESS_TOKEN"
+
+            - name: re-verify and publish
+              # explicit bash adds pipefail, so a failed sync isn't masked by tee
+              shell: bash
+              run: |
+                  # Provenance is re-verified on main before anything is pushed,
+                  # so nothing merged around the pull request gate is signed with
+                  # this repository's identity.
+                  patchy mirror validate --all --only verify
+                  patchy mirror sync --all -o markdown | tee "$RUNNER_TEMP/sync.md"
+
+            - name: job summary
+              if: always()
+              run: |
+                  {
+                    echo "## Mirrored"
+                    echo
+                    cat "$RUNNER_TEMP/sync.md" 2>/dev/null || echo "(sync did not produce a report)"
+                  } >> "$GITHUB_STEP_SUMMARY"
