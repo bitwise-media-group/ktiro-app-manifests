@@ -1,0 +1,29 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+#
+# Discovery-only values: enable anything whose images must be mirrored, even
+# when a given cluster's runtime values (in this repository's manifests) leave
+# it off. Runtime values do NOT live here.
+#
+# How ktiro installs it (this repository's manifests): the control plane without
+# atelet, which the substrate-atelet chart installs as its own release;
+# snapshots in the cloud's own object store, not the bundled RustFS (GCS on
+# Google: the API server's object-store plugin takes its backend from
+# atelet.storageBackend even with atelet off, and transfers through the Google
+# service account it impersonates); PostgreSQL external (the chart never deploys
+# one: it reads the connection Secrets it names); the preview gates kagent
+# needs; and actor ingress allowed for kagent's controller. The bucket and
+# service account are placeholders: an S3 backend renders the same images.
+atelet:
+  enabled: false
+  storageBackend: gcs
+rustfs:
+  enabled: false
+ateApi:
+  snapshotLocation: gs://substrate-snapshots-example/
+objectStorePlugin:
+  transferServiceAccount: substrate-transfer@example-project.iam.gserviceaccount.com
+preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]
+atenetRouter:
+  ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/kagent/sa/kagent-controller
