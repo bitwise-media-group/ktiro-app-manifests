@@ -1,0 +1,63 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# The agent runtime's chart versions: one provider per lockstep group, each
+# listing that group's controller chart in the platform registry, where this
+# repository's mirror publishes it (charts/). Every member of a group is
+# published at the same version, so the group's CRD and companion charts
+# install at the tag their controller's provider picks.
+#
+# Each range is held to one minor, the line ktiro is tested against (ktiro
+# intent 0034): agentgateway ships breaking changes every minor and bounds the
+# Gateway API versions it supports, kagent's Agent API is v1alpha3, and
+# Substrate moves with kagent. Moving a minor is a reviewed release of this
+# repository, not a seed override, so the ranges are not variables.
+#
+# The providers exist whether or not the runtime is on
+# (KTIRO_AGENT_RUNTIME): the ResourceSets that read them render nothing
+# while it is off, and a provider only lists tags.
+#
+# Constraint order matters: kustomize drops the quotes, so a range must not
+# start with '>' or YAML reads it as a folded block scalar.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: agentgateway
+  namespace: ktiro
+  annotations:
+    fluxcd.controlplane.io/reconcileEvery: 30m
+spec:
+  type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
+  url: oci://${PLATFORM_REGISTRY}/charts/agentgateway
+  filter:
+    # agentgateway tags its charts v-prefixed (v1.7.0); semver reads either.
+    semver: "<1.8.0 >=1.7.0"
+    limit: 1
+---
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: substrate
+  namespace: ktiro
+  annotations:
+    fluxcd.controlplane.io/reconcileEvery: 30m
+spec:
+  type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
+  url: oci://${PLATFORM_REGISTRY}/charts/substrate
+  filter:
+    semver: "<1.1.0 >=1.0.0"
+    limit: 1
+---
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: kagent
+  namespace: ktiro
+  annotations:
+    fluxcd.controlplane.io/reconcileEvery: 30m
+spec:
+  type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
+  url: oci://${PLATFORM_REGISTRY}/charts/kagent
+  filter:
+    semver: "<1.1.0 >=1.0.0"
+    limit: 1

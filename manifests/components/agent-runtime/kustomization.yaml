@@ -1,0 +1,14 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+#
+# The agent runtime ktiro runs its agents on (ktiro ADR 0010, intent 0034),
+# installed from this repository's own mirror (charts/). Inert by default:
+# every ResourceSet here renders nothing unless the seed sets
+# KTIRO_AGENT_RUNTIME=enabled, so the same tree serves a cluster without it.
+# See README.md.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - input-provider.yaml
+  - resourceset.yaml
+  - resourceset-agentgateway.yaml

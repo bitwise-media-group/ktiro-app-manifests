@@ -8,7 +8,8 @@
 # nothing unless the seed sets KTIRO_DATABASE_PROVIDER=cnpg, as do the
 # password syncs unless a database is configured at all, so the prototype
 # deploys exactly as before. The ktiro server itself still holds no cloud
-# identity.
+# identity. The agent-runtime component is inert the same way, unless the seed
+# sets KTIRO_AGENT_RUNTIME=enabled.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -18,3 +19,4 @@ resources:
   - resourceset-database-secrets.yaml
 components:
   - ../components/database-cnpg
+  - ../components/agent-runtime

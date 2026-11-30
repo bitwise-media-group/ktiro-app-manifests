@@ -1,0 +1,120 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# agentgateway: the CRD chart and the controller, in agentgateway-system. The
+# controller creates the `agentgateway` GatewayClass itself and deploys one
+# proxy per Gateway of that class; ktiro's own Gateways, backends and
+# policies are intent 0035's. No Gateway API CRDs are installed: the cluster
+# provides them (GKE 1.37 ships bundle v1.6.2, inside agentgateway 1.7's
+# supported range of 1.4 to 1.6), so a GKE bundle move is checked against
+# that range before the test schemas move.
+#
+# Both charts come from this repository's mirror (charts/agentgateway-crds,
+# charts/agentgateway) at the one version the agentgateway provider picks,
+# and source-controller verifies each against this repository's release
+# workflow (KTIRO_RUNTIME_SUBJECT), never the platform's: the mirror signs
+# keylessly as that workflow whatever the cluster's own signing mode, so the
+# verify block has no keyed variant. Every image comes from the mirror too
+# (images/cr.agentgateway.dev/...), the controller's and the proxy's, which
+# verify-ktiro-runtime-signature (resourceset.yaml) holds to the same identity.
+#
+# The CRD release installs first (dependsOn): the controller watches its
+# kinds from start-up. Both keep their CRDs on uninstall (the CRD chart's
+# own default), so switching the runtime off never deletes a tenant's
+# policies with it.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-agentgateway
+  namespace: ktiro
+spec:
+  # The namespace and its image policy come first (resourceset.yaml).
+  dependsOn:
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-agent-runtime
+      namespace: ktiro
+      ready: true
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: agentgateway
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    << if eq `${KTIRO_RUNTIME_SUBJECT:=}` "" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_SUBJECT (modules/google publishes it)" >><< end >>
+    << range $chart := list "agentgateway-crds" "agentgateway" >>
+    ---
+    apiVersion: source.toolkit.fluxcd.io/v1
+    kind: OCIRepository
+    metadata:
+      name: << $chart >>
+      namespace: agentgateway-system
+    spec:
+      interval: 1h
+      url: oci://${PLATFORM_REGISTRY}/charts/<< $chart >>
+      provider: "${OCI_PROVIDER:=gcp}"
+      ref:
+        tag: << inputs.tag >>
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          # single-quoted: the values are regexes whose backslashes a
+          # double-quoted scalar would mangle. The issuer is GitHub Actions'
+          # literally, not SIGNED_IDENTITY_ISSUER, which is empty on a
+          # KMS-keyed cluster; \z anchors the end, so post-build
+          # substitution never sees a stray dollar.
+          - issuer: '^https://token\.actions\.githubusercontent\.com\z'
+            subject: '${KTIRO_RUNTIME_SUBJECT:=}'
+    << end >>
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: agentgateway-crds
+      namespace: agentgateway-system
+    spec:
+      interval: 30m
+      timeout: 5m
+      chartRef:
+        kind: OCIRepository
+        name: agentgateway-crds
+        namespace: agentgateway-system
+      install:
+        crds: CreateReplace
+      upgrade:
+        crds: CreateReplace
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: agentgateway
+      namespace: agentgateway-system
+    spec:
+      interval: 30m
+      timeout: 5m
+      dependsOn:
+        - name: agentgateway-crds
+      chartRef:
+        kind: OCIRepository
+        name: agentgateway
+        namespace: agentgateway-system
+      values:
+        # The controller and proxy images: <registry>/<repository>, with the
+        # registry the mirror's images/cr.agentgateway.dev path and the tag
+        # the chart's appVersion, the version the mirror locked.
+        image:
+          registry: ${CONTAINER_REGISTRY}/images/cr.agentgateway.dev
+        # What restricted Pod Security requires, which the chart leaves
+        # unset. The controller image runs as UID 10101, so runAsNonRoot
+        # holds without a runAsUser.
+        podSecurityContext:
+          runAsNonRoot: true
+          seccompProfile:
+            type: RuntimeDefault
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        # No Istio on the platform clusters.
+        istio:
+          enabled: false
+    << end >>

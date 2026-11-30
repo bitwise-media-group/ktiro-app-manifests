@@ -43,6 +43,7 @@ nav = [
   { "Reference" = [
     { "modules/google" = "reference/modules/google.md" },
     { "database-cnpg" = "reference/database-cnpg.md" },
+    { "agent-runtime" = "reference/agent-runtime.md" },
     { "Tasks & validation" = "reference/tasks.md" },
   ] },
 ]

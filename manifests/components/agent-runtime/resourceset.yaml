@@ -1,0 +1,142 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# The agent runtime's namespaces and the image verification inside them, in
+# one set that every runtime release depends on, so the policy is in place
+# before any of their pods is.
+#
+# The namespaces and their Pod Security levels:
+#
+#   agentgateway-system               restricted: the controller
+#   podcertificate-controller-system  restricted: Substrate's pod certificate
+#                                     controller
+#   ate-system                        privileged: atelet, the DaemonSet that
+#                                     runs gVisor on every node, needs host
+#                                     paths and privileges
+#   kagent                            privileged: Substrate runs the gVisor
+#                                     workers of kagent's WorkerPool here, as
+#                                     root with SYS_ADMIN and NET_ADMIN,
+#                                     unconfined seccomp and a host path,
+#                                     which baseline already refuses
+#
+# kagent's label ate.dev/api-access=true admits its controller to
+# Substrate's API (kagent's helm/README).
+#
+# Image verification for the agent runtime's namespaces, under the platform's
+# "own image signer" contract (as ../../common/policy.yaml does for ktiro's):
+# every image they run is mirrored and signed by this repository's release
+# workflow (ktiro ADR 0010), not by flux-containers, so the platform's
+# verify-platform-signature rule could never pass them. Two objects restore
+# closure:
+#
+#   - the PolicyException ktiro-agent-runtime-images (in the kyverno
+#     namespace, the only one kyverno reads exceptions from), exempting
+#     exactly the runtime's namespaces from the platform policy, and
+#   - the ImageValidatingPolicy verify-ktiro-runtime-signature, scoped to
+#     the same namespaces, holding every image in them to this repository's
+#     release workflow (KTIRO_RUNTIME_SUBJECT).
+#
+# Both name the namespaces from one list, so the exception can never cover a
+# namespace the runtime policy does not, and every image there is verified
+# by exactly one policy. There is no second attestor for platform images:
+# nothing the platform mirrors runs in these namespaces.
+#
+# Keyless whatever the cluster's own signing mode: the mirror signs keylessly
+# as this repository's workflow (patchy.yaml), so a KMS-keyed cluster
+# verifies these images by identity too. The issuer is GitHub Actions'
+# literally, because SIGNED_IDENTITY_ISSUER is empty on a keyed cluster; \z
+# anchors the end so post-build substitution never sees a stray dollar.
+# KYVERNO_FAILURE_ACTION maps Enforce onto Deny, as on the platform policy.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-agent-runtime
+  namespace: ktiro
+spec:
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    << if eq `${KTIRO_RUNTIME_SUBJECT:=}` "" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_SUBJECT (modules/google publishes it)" >><< end >>
+    << $aws := eq "${OCI_PROVIDER:=gcp}" "aws" >>
+    << $enforce := eq "${KYVERNO_FAILURE_ACTION:=Audit}" "Enforce" >>
+    << $namespaces := list "agentgateway-system" "podcertificate-controller-system" "ate-system" "kagent" >>
+    << $match := printf "request.namespace in ['%s']" (join "', '" $namespaces) >>
+    << $privileged := list "ate-system" "kagent" >>
+    << range $ns := $namespaces >>
+    << $level := ternary "privileged" "restricted" (has $ns $privileged) >>
+    ---
+    apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: << $ns >>
+      labels:
+        pod-security.kubernetes.io/enforce: << $level >>
+        pod-security.kubernetes.io/audit: << $level >>
+        pod-security.kubernetes.io/warn: << $level >>
+        << if eq $ns "kagent" >>
+        ate.dev/api-access: "true"
+        << end >>
+    << end >>
+    ---
+    apiVersion: policies.kyverno.io/v1
+    kind: PolicyException
+    metadata:
+      name: ktiro-agent-runtime-images
+      namespace: kyverno
+    spec:
+      policyRefs:
+        - kind: ImageValidatingPolicy
+          name: verify-platform-signature
+      matchConditions:
+        - name: agent-runtime-namespaces
+          expression: >-
+            << $match >>
+    ---
+    apiVersion: policies.kyverno.io/v1
+    kind: ImageValidatingPolicy
+    metadata:
+      name: verify-ktiro-runtime-signature
+    spec:
+      validationActions:
+        - << if $enforce >>Deny<< else >>Audit<< end >>
+      failurePolicy: Fail
+      webhookConfiguration:
+        timeoutSeconds: 30
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: ["v1"]
+            operations: ["CREATE", "UPDATE"]
+            resources: ["pods"]
+      matchConditions:
+        - name: agent-runtime-namespaces
+          expression: >-
+            << $match >>
+      # Every image: `images` carries only the matched ones, and sidecars,
+      # init and ephemeral containers must be verified too.
+      matchImageReferences:
+        - glob: "*"
+      credentials:
+        providers:
+          - << if $aws >>amazon<< else >>google<< end >>
+      attestors:
+        - name: runtime
+          cosign:
+            keyless:
+              identities:
+                # single-quoted: regexes whose backslashes a double-quoted
+                # scalar would mangle
+                - subjectRegExp: '${KTIRO_RUNTIME_SUBJECT:=}'
+                  issuerRegExp: '^https://token\.actions\.githubusercontent\.com\z'
+      validationConfigurations:
+        required: true
+        mutateDigest: false
+        verifyDigest: false
+      variables:
+        - name: allImages
+          expression: >-
+            images.?containers.orValue([]) + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
+      validations:
+        - expression: >-
+            variables.allImages.all(image, verifyImageSignatures(image, [attestors.runtime]) > 0)
+          message: every image in the agent runtime's namespaces must carry ktiro-app-manifests' release workflow signature
+    << end >>

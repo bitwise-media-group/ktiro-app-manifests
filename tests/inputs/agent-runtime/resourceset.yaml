@@ -1,0 +1,5 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# resourceset reads no provider; one empty input set renders it once.
+- id: "1"

@@ -61,6 +61,7 @@ manifests/                     <- the image root (patchy build packages it)
   common/                      cloud-neutral: the namespace, the server, its route, the image policy
   google/                      + ../common, the GKE health check, the database password syncs
   components/database-cnpg/    the optional CloudNativePG cluster, inert unless KTIRO_DATABASE_PROVIDER=cnpg
+  components/agent-runtime/    agentgateway (Substrate and kagent next), inert unless KTIRO_AGENT_RUNTIME=enabled
 modules/google                 the installer: one module call against a cluster's application_target
 charts/<entry>/                the agent runtime mirror (patchy mirror): kagent, Substrate, agentgateway
 scripts/validate.sh, tests/    the render + schema harness (make test)

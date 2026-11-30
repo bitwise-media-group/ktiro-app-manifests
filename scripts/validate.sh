@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 # Render and validate everything a cluster would apply from this image, once
-# per signing mode and database mode ({keyless,keyed} x {none,cnpg}) of the
-# google tree:
+# per signing mode and database mode ({keyless,keyed} x {none,cnpg,runtime})
+# of the google tree, where runtime is cnpg with the agent runtime on:
 #   1. kustomize-build manifests/google (common + the google overlay + the
 #      database-cnpg component)
 #   2. substitute cluster-vars AND ktiro-vars the way the seeded
@@ -16,9 +16,9 @@
 #   3. render every ResourceSet with sample inputs (flux-operator CLI)
 #   4. kubeconform the results against Flux + flux-operator + CRD schemas
 #      (the toolchain's kubeconform.sh)
-#
-# The image ships no HelmRelease yet; when it deploys ktiro through its
-# charts, the chart values check patchy-app-manifests runs comes with them.
+#   5. render every HelmRelease's chart from this repository's mirror
+#      (charts/<entry>/vendor) with the release's values, kubeconform the
+#      output, and check that every image it names comes from the mirror
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,7 +89,7 @@ echo ">> null-guard self-test"
 
 tree=google
 for mode in keyless keyed; do
-  for database in none cnpg; do
+  for database in none cnpg runtime; do
     # Each pass runs in a subshell so one pass's env can never leak into
     # another's render.
     (
@@ -99,8 +99,12 @@ for mode in keyless keyed; do
       # shellcheck disable=SC1091
       source "$ROOT/tests/ktiro-vars.env"
       if [[ "$database" != "none" ]]; then
-        # shellcheck disable=SC1090
-        source "$ROOT/tests/ktiro-vars.$database.env"
+        # shellcheck disable=SC1091
+        source "$ROOT/tests/ktiro-vars.cnpg.env"
+      fi
+      if [[ "$database" == "runtime" ]]; then
+        # shellcheck disable=SC1091
+        source "$ROOT/tests/ktiro-vars.runtime.env"
       fi
       if [[ "$mode" == "keyed" ]]; then
         # shellcheck disable=SC1090
@@ -118,5 +122,53 @@ echo ">> kubeconform"
 # Nothing is skipped (KUBECONFORM_SKIP empty): this image ships no CRDs.
 KUBECONFORM_SCHEMAS="$ROOT/tests/schemas" KUBECONFORM_SKIP="" "$HELPERS/kubeconform.sh" \
   "$BUILD"/*/deploy.yaml "$BUILD"/*/rendered-*.yaml
+
+# kubeconform only sees the HelmRelease object; whether the chart accepts its
+# values, and what it then renders, is the chart's to say. The charts are
+# vendored in this repository's mirror, at the version each release installs,
+# so every release renders offline here: the chart's own values schema
+# decides the values, kubeconform checks the output (the CRD charts' CRDs
+# too), and every image it names must come from the mirror, never upstream.
+echo ">> chart renders"
+check_charts() { # check_charts <pass-dir>
+  local dir="$1" file ns name ref entry chart out images stray
+  for file in "$dir"/deploy.yaml "$dir"/rendered-*.yaml; do
+    while read -r ns name ref; do
+      [[ -n "$name" ]] || continue
+      entry="$ref"
+      [[ -f "$ROOT/charts/$entry/manifest.yaml" ]] \
+        || { echo "$file: HelmRelease $ns/$name: no mirror entry charts/$entry" >&2; return 1; }
+      chart="$(yq '.chart.name' "$ROOT/charts/$entry/manifest.yaml")"
+      out="$dir/helm-$name.yaml"
+      NS="$ns" NAME="$name" yq 'select(.kind == "HelmRelease" and .metadata.namespace == strenv(NS) and .metadata.name == strenv(NAME)) | .spec.values // {}' "$file" \
+        > "$dir/values-$name.yaml"
+      echo ">> [$(basename "$dir")] $ns/$name: charts/$entry"
+      helm template "$name" "$ROOT/charts/$entry/vendor/$chart" --namespace "$ns" --include-crds \
+        -f "$dir/values-$name.yaml" > "$out" \
+        || { echo "$file: HelmRelease $ns/$name: values rejected by charts/$entry" >&2; return 1; }
+      images="$(yq '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' "$out" | sort -u)"
+      stray="$(grep -v "^$CONTAINER_REGISTRY/images/" <<< "$images" | grep -v '^$' || true)"
+      [[ -z "$stray" ]] || { echo "$ns/$name pulls from outside the mirror:" >&2; echo "$stray" >&2; return 1; }
+    done < <(yq -N 'select(.kind == "HelmRelease") | [.metadata.namespace, .metadata.name, .spec.chartRef.name] | join(" ")' "$file")
+  done
+}
+command -v helm >/dev/null || { echo "helm not found" >&2; exit 1; }
+(
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT/tests/google.env"
+  set +a
+  for dir in "$BUILD"/*/; do
+    check_charts "${dir%/}"
+  done
+)
+shopt -s nullglob
+helm_out=("$BUILD"/*/helm-*.yaml)
+shopt -u nullglob
+[[ ${#helm_out[@]} -gt 0 ]] || { echo "no HelmRelease rendered in any pass" >&2; exit 1; }
+# The CRD charts' CustomResourceDefinitions themselves have no schema to check
+# against (the toolchain's default skip); everything else they and the
+# controller charts render is checked.
+KUBECONFORM_SCHEMAS="$ROOT/tests/schemas" "$HELPERS/kubeconform.sh" "${helm_out[@]}"
 
 echo ">> validation clean"
