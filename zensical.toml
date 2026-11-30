@@ -8,6 +8,10 @@
 # Group palette, terracotta on cream, see docs/stylesheets/extra.css). The
 # module reference pages embed the modules' own README.md files (terraform-docs
 # owns their input/output tables), so the site and the module docs never drift.
+# The agent runtime mirror's chart pages embed fragments scripts/chart_docs.py
+# generates into .build/chart-docs/, so `mise run docs-build` and `mise run
+# serve` run the generator first; a bare `zensical build` fails on the missing
+# snippets (check_paths) rather than shipping stale facts.
 
 [project]
 site_name = "ktiro-app-manifests"
@@ -25,6 +29,17 @@ extra_css = ["stylesheets/extra.css"]
 
 nav = [
   { "Home" = "index.md" },
+  { "Agent runtime mirror" = [
+    { "Overview" = "charts/index.md" },
+    { "agentgateway-crds" = "charts/agentgateway-crds.md" },
+    { "agentgateway" = "charts/agentgateway.md" },
+    { "substrate-crds" = "charts/substrate-crds.md" },
+    { "substrate-podcert" = "charts/substrate-podcert.md" },
+    { "substrate-atelet" = "charts/substrate-atelet.md" },
+    { "substrate" = "charts/substrate.md" },
+    { "kagent-crds" = "charts/kagent-crds.md" },
+    { "kagent" = "charts/kagent.md" },
+  ] },
   { "Reference" = [
     { "modules/google" = "reference/modules/google.md" },
     { "database-cnpg" = "reference/database-cnpg.md" },

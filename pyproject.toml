@@ -14,5 +14,8 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "BitWise Media Group Ltd.", email = "oss@bitwisemedia.uk" }]
 dependencies = [
+  # scripts/chart_docs.py: the chart reference fragments
+  "markdown>=3.8",
+  "pyyaml>=6.0",
   "zensical>=0.0.69",
 ]

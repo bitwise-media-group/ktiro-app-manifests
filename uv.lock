@@ -28,11 +28,17 @@ name = "ktiro-app-manifests-docs"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "markdown" },
+    { name = "pyyaml" },
     { name = "zensical" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "zensical", specifier = ">=0.0.69" }]
+requires-dist = [
+    { name = "markdown", specifier = ">=3.8" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "zensical", specifier = ">=0.0.69" },
+]
 
 [[package]]
 name = "markdown"

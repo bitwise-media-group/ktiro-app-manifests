@@ -62,9 +62,24 @@ manifests/                     <- the image root (patchy build packages it)
   google/                      + ../common, the GKE health check, the database password syncs
   components/database-cnpg/    the optional CloudNativePG cluster, inert unless KTIRO_DATABASE_PROVIDER=cnpg
 modules/google                 the installer: one module call against a cluster's application_target
+charts/<entry>/                the agent runtime mirror (patchy mirror): kagent, Substrate, agentgateway
 scripts/validate.sh, tests/    the render + schema harness (make test)
-patchy.yaml, .github/workflows the release pipeline (patchy build: edge builds, promoted releases)
+patchy.yaml, .github/workflows the release pipeline (patchy build: edge builds, promoted releases; patchy
+                               mirror: the charts and their images, signed on every push to main)
 ```
+
+## The agent runtime mirror
+
+ktiro runs its agents on kagent and Agent Substrate behind its own agentgateway. `charts/` mirrors all three into the
+platform registry at the usual `charts/<entry>` and `images/<source>` paths, vendored, digest-locked,
+provenance-verified and scanned by `patchy mirror`, as flux-containers does for the platform's charts. The difference is
+the signer: the release workflow's `mirror` job signs every chart and image as this repository's `release.yaml` on
+`main`, and the namespaces ktiro installs them into verify that identity rather than the platform's. The
+[chart pages](docs/charts/index.md) on the docs site list each pin, image and accepted finding.
+
+Renovate opens a pull request when an upstream chart moves, one per lockstep group, and `patchy mirror upgrade`
+regenerates everything derived from the pin in it. `PR Validate` re-derives each changed entry and demands byte-identity
+before anything merges.
 
 ## Installing ktiro
 
@@ -83,7 +98,9 @@ module "ktiro" {
 
 `make test` renders and validates the manifests (`scripts/validate.sh`: kustomize, strict Flux substitution, the
 ResourceSets with sample inputs, kubeconform) and runs the module's terraform tests with mocked providers. `make ci`
-adds lint, the artifact build (`patchy build --all --dry-run`) and the docs site.
+adds lint, the artifact build (`patchy build --all --dry-run`) and the docs site. `make mirror-validate` runs the whole
+mirror pipeline (regenerate, verify, scan, lint) over every entry, and `make pr` includes it;
+`make mirror-upgrade ENTRY=<name>` moves an entry's pin by hand.
 
 [flux-manifests]: https://github.com/bitwise-media-group/flux-manifests
 [ktiro]: https://github.com/bitwise-media-group/ktiro

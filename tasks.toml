@@ -7,8 +7,9 @@
 # actionlint + zizmor, shell, and the kustomize config scans through the
 # lint-kustomize replacement below); fmt is common's plus terraform fmt. The
 # archetype's build (`patchy build --all --dry-run`) packages the manifests
-# artifact patchy.yaml describes without publishing it, and common's
-# docs-build builds the documentation site (zensical.toml + docs/).
+# artifact patchy.yaml describes without publishing it, and docs-build below
+# builds the documentation site (zensical.toml + docs/). The agent runtime
+# mirror (charts/) runs through the archetype's mirror-* tasks.
 
 [test]
 description = "render + schema-validate the manifests, then terraform test the modules"
@@ -69,12 +70,39 @@ done
 description = "the checks the reusable CI workflow runs"
 run = [{ task = "lint" }, { task = "test" }, { task = "build" }, { task = "docs-build" }]
 
+# The documentation site. The chart reference pages (docs/charts/) embed
+# fragments that scripts/chart_docs.py derives from the committed mirror tree
+# (manifests, image locks, allowlists, vendored values.yaml) into
+# .build/chart-docs/, so every docs entry point regenerates them first and the
+# site can never describe a chart version the tree no longer pins. The
+# reusable release workflow's docs job runs docs-build too.
+[docs-gen]
+hide = true
+dir = "{{config_root}}"
+run = ["uv sync", "uv run --no-sync python scripts/chart_docs.py"]
+
+[docs-build]
+description = "build the documentation site (chart references + zensical)"
+dir = "{{config_root}}"
+run = [{ task = "docs-gen" }, "uv run --no-sync zensical build"]
+
+[serve]
+description = "serve the docs site locally (chart references + zensical)"
+dir = "{{config_root}}"
+run = [{ task = "docs-gen" }, "uv run --no-sync zensical serve"]
+
+# The local gate adds the whole mirror pipeline, which ci leaves out: it pulls
+# every upstream chart and its lint reads the clock (allowlist expiry), so it
+# would fail pull requests that never touched an entry. PR Validate runs the
+# same validation on the entries a pull request changes, and Rescan Charts
+# lints every entry weekly.
 [pr]
-description = "full local gate before a pull request"
+description = "full local gate before a pull request (adds the whole mirror pipeline)"
 run = [
   { task = "fmt" },
   { task = "lint" },
   { task = "test" },
+  { task = "mirror-validate" },
   { task = "build" },
   { task = "docs-build" },
   { task = "commit" },
