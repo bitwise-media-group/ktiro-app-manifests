@@ -56,7 +56,8 @@ locals {
 }
 
 module "application" {
-  source = "git::https://github.com/bitwise-media-group/terraform-google-gke-flux.git//modules/application?ref=1b055339278dec1e76849f58ed0319ded930d829" # v0.1.0
+  source  = "bitwise-media-group/gke-flux/google//modules/application"
+  version = "0.1.1"
 
   name    = "ktiro"
   cluster = var.cluster
