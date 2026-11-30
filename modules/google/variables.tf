@@ -190,9 +190,9 @@ variable "database" {
     cannot set KTIRO_* keys). The default, provider none, creates and publishes nothing, so callers without a database
     plan no change; every other KTIRO_DATABASE_* key keeps the default the manifests carry.
       - provider: none (no database) or cnpg (the in-cluster CloudNativePG cluster of the manifests' database-cnpg
-        component; the cluster must elect the cloudnative-pg platform component, which the seed then depends on).
-        Anything but none also creates the four password containers <cluster.secret_prefix>ktiro-database-<role> in
-        cluster.project, readable by ktiro/ktiro-secrets, and publishes KTIRO_DATABASE_PROVIDER.
+        component; the cluster must elect the cloudnative-pg and cert-manager platform components, which the seed
+        then depends on). Anything but none publishes KTIRO_DATABASE_PROVIDER. Its logins are client certificates
+        issued in-cluster, so nothing is created in Secret Manager.
       - instances: CNPG instances (KTIRO_DATABASE_INSTANCES); null keeps the manifests' 3. 1 suits a dev cluster.
       - backups: a backup bucket (KTIRO_DATABASE_BACKUP_BUCKET) the CNPG cluster's ktiro/ktiro-db writes; null, no
         backups. location is the bucket's location; bucket its name, null meaning

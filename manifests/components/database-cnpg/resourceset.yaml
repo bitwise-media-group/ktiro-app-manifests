@@ -8,14 +8,18 @@
 #     "postgresql", mirrored and platform-signed, so the instance pods pass
 #     verify-ktiro-signature's platform-identity rule), KTIRO_DATABASE_INSTANCES
 #     instances (3 by default, 1 on a dev cluster), TLS on and required
-#     (hostnossl rejected), no superuser access. Clients reach the primary at
-#     ktiro-db-rw.ktiro.svc and verify it against the CA in Secret
-#     ktiro-db-ca (key ca.crt).
+#     (hostnossl rejected), no superuser access, and its certificates from
+#     cert-manager. Clients reach the primary at ktiro-db-rw.ktiro.svc.
+#   - The PKI (cert-manager, this namespace only): the database CA, the
+#     server's certificate, streaming_replica's, and a client certificate
+#     per login, Secret ktiro-database-<role> (tls.crt, tls.key, ca.crt).
+#     A client verifies the server against its own Secret's ca.crt.
 #   - DatabaseRole per role (CloudNativePG's recommended form of declarative
 #     role management): ktiro_migrator owns the ktiro database and runs
 #     ktiro's migrations; ktiro_app owns nothing and gets its grants from
 #     those migrations; kagent and substrate each own their own database.
-#     None is a superuser, none may create roles or databases.
+#     None is a superuser, none may create roles or databases, and none has a
+#     password: every login is its client certificate (pg_hba cert).
 #   - Database per component, each with its owner.
 #   - With KTIRO_DATABASE_BACKUP_BUCKET set: an ObjectStore, WAL archiving
 #     and a daily ScheduledBackup through the Barman Cloud plugin, which
@@ -29,8 +33,8 @@
 # migrations, which run the same on Cloud SQL and RDS.
 #
 # Rendered only when the seed sets KTIRO_DATABASE_PROVIDER=cnpg (the seed's
-# Kustomization then depends on the platform's cloudnative-pg component,
-# which brings the CRDs); otherwise the set renders nothing and the
+# Kustomization then depends on the platform's cloudnative-pg and
+# cert-manager components, which bring the CRDs); otherwise the set renders nothing and the
 # postgresql.cnpg.io kinds are never named. The Cluster and the ObjectStore
 # are never pruned: switching the provider off, or deleting the set, must
 # not delete a database or the archive it would be restored from. Retire
@@ -50,6 +54,109 @@ spec:
     << $aws := eq "${OCI_PROVIDER:=gcp}" "aws" >>
     << $gsa := "${KTIRO_DATABASE_BACKUP_SERVICE_ACCOUNT:=}" >>
     << $storageClass := "${KTIRO_DATABASE_STORAGE_CLASS:=}" >>
+    << $logins := list "ktiro_migrator" "ktiro_app" "kagent" "substrate" >>
+    ---
+    # The database's PKI, local to this namespace: a self-signed root
+    # (ktiro-database-ca) behind a namespaced CA Issuer (ktiro-database) that
+    # only objects in ktiro can reference. It signs the server's certificate,
+    # streaming_replica's, and one client certificate per login, and every
+    # issued Secret carries ca.crt beside its own key, so a client holds the
+    # CA's certificate but never its key. cert-manager renews every leaf; the
+    # root lasts ten years.
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: ktiro-database-selfsigned
+      namespace: ktiro
+    spec:
+      selfSigned: {}
+    ---
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: ktiro-database-ca
+      namespace: ktiro
+    spec:
+      isCA: true
+      commonName: ktiro-database-ca
+      secretName: ktiro-database-ca
+      duration: 87600h
+      renewBefore: 720h
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      issuerRef:
+        kind: Issuer
+        name: ktiro-database-selfsigned
+    ---
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: ktiro-database
+      namespace: ktiro
+    spec:
+      ca:
+        secretName: ktiro-database-ca
+    ---
+    # The server's certificate, for every Service CloudNativePG creates. Its
+    # Secret doubles as serverCASecret (its ca.crt), so CloudNativePG never
+    # holds the CA's key; cnpg.io/reload applies a renewal at once.
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: ktiro-db-server
+      namespace: ktiro
+    spec:
+      secretName: ktiro-db-server
+      secretTemplate:
+        labels:
+          cnpg.io/reload: "true"
+      usages:
+        - server auth
+      dnsNames:
+        << range $svc := list "rw" "ro" "r" >>
+        - ktiro-db-<< $svc >>
+        - ktiro-db-<< $svc >>.ktiro
+        - ktiro-db-<< $svc >>.ktiro.svc
+        - ktiro-db-<< $svc >>.ktiro.svc.cluster.local
+        << end >>
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+        rotationPolicy: Always
+      issuerRef:
+        kind: Issuer
+        name: ktiro-database
+    << range $cn := prepend $logins "streaming_replica" >>
+    ---
+    # << $cn >>'s client certificate: the common name is the role it logs in
+    # as (pg_hba's cert method maps it), signed by the same CA the server
+    # trusts.<< if eq $cn "streaming_replica" >> CloudNativePG's own replication login: its Secret is
+    # also clientCASecret (its ca.crt).<< end >>
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: << if eq $cn "streaming_replica" >>ktiro-db-replication<< else >>ktiro-database-<< $cn | replace "_" "-" >><< end >>
+      namespace: ktiro
+    spec:
+      secretName: << if eq $cn "streaming_replica" >>ktiro-db-replication<< else >>ktiro-database-<< $cn | replace "_" "-" >><< end >>
+      secretTemplate:
+        labels:
+          cnpg.io/reload: "true"
+          reconcile.fluxcd.io/watch: Enabled
+      commonName: << $cn >>
+      usages:
+        - client auth
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+        # PKCS#8, which every client library reads (pgx, libpq)
+        encoding: PKCS8
+        rotationPolicy: Always
+      issuerRef:
+        kind: Issuer
+        name: ktiro-database
+    << end >>
     ---
     apiVersion: postgresql.cnpg.io/v1
     kind: Cluster
@@ -70,17 +177,27 @@ spec:
       # A single-instance (dev) cluster's PDB would block every node drain.
       enablePDB: << gt $instances 1 >>
       primaryUpdateStrategy: unsupervised
+      # Every certificate from this namespace's PKI above, not CloudNativePG's
+      # own self-signed CA.
+      certificates:
+        serverTLSSecret: ktiro-db-server
+        serverCASecret: ktiro-db-server
+        clientCASecret: ktiro-db-replication
+        replicationTLSSecret: ktiro-db-replication
       bootstrap:
         initdb:
           database: ktiro
           owner: ktiro_migrator
-          secret:
-            name: ktiro-db-ktiro-migrator
       postgresql:
         pg_hba:
           # TLS is always on in CloudNativePG; this makes it required, so
           # sslmode=disable or prefer can never fall back to plaintext.
           - hostnossl all all all reject
+          # Every login presents a client certificate whose common name is
+          # its role, ahead of CloudNativePG's password fallback, so no role
+          # can log in with a password. Its own streaming_replica rule comes
+          # first, and is a cert rule already.
+          - hostssl all all all cert
       storage:
         size: ${KTIRO_DATABASE_STORAGE_SIZE:=10Gi}
         << if ne $storageClass "" >>
@@ -107,7 +224,7 @@ spec:
           parameters:
             barmanObjectName: ktiro-db-backups
       << end >>
-    << range $role := list "ktiro_migrator" "ktiro_app" "kagent" "substrate" >>
+    << range $role := $logins >>
     << $slug := $role | replace "_" "-" >>
     ---
     apiVersion: postgresql.cnpg.io/v1
@@ -123,8 +240,9 @@ spec:
       superuser: false
       createdb: false
       createrole: false
-      passwordSecret:
-        name: ktiro-db-<< $slug >>
+      # No password at all: initdb gives the owner one in ktiro-db-app,
+      # which this clears, and pg_hba accepts certificates only.
+      disablePassword: true
       # Deleting the object leaves the role (and what it owns) in place.
       databaseRoleReclaimPolicy: retain
     << end >>

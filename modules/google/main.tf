@@ -23,10 +23,10 @@
 #
 #   - encryption and tenants (kms.tf): a Cloud KMS key per tenant, used by
 #     ktiro/ktiro.
-#   - database (database.tf): the Secret Manager containers of the database
-#     role passwords, read by ktiro/ktiro-secrets, and optionally a backup
-#     bucket written by the CNPG cluster's ktiro/ktiro-db; plus the
-#     KTIRO_DATABASE_* keys and the cloudnative-pg dependency on the seed.
+#   - database (database.tf): optionally a backup bucket written by the CNPG
+#     cluster's ktiro/ktiro-db, plus the KTIRO_DATABASE_* keys and the
+#     cloudnative-pg and cert-manager dependencies on the seed. Its logins are
+#     client certificates issued in-cluster, so there is no password to keep.
 
 locals {
   # Direct Workload Identity Federation principals, by Kubernetes service
@@ -34,12 +34,11 @@ locals {
   # resource.
   wi_prefix = "principal://iam.googleapis.com/projects/${var.cluster.project_number}/locations/global/workloadIdentityPools/${var.cluster.workload_pool}/subject"
   members = {
-    ktiro         = "${local.wi_prefix}/ns/ktiro/sa/ktiro"
-    ktiro-secrets = "${local.wi_prefix}/ns/ktiro/sa/ktiro-secrets"
-    ktiro-db      = "${local.wi_prefix}/ns/ktiro/sa/ktiro-db"
+    ktiro    = "${local.wi_prefix}/ns/ktiro/sa/ktiro"
+    ktiro-db = "${local.wi_prefix}/ns/ktiro/sa/ktiro-db"
   }
 
-  seed_depends_on = toset(concat(["kyverno-policies"], local.cnpg ? ["cloudnative-pg"] : []))
+  seed_depends_on = toset(concat(["kyverno-policies"], local.cnpg ? ["cloudnative-pg", "cert-manager"] : []))
 
   # The application's own ConfigMap (ktiro-vars), substituted into the
   # manifests alongside cluster-vars. The first two keys always, so the
@@ -69,8 +68,8 @@ module "application" {
     # the image's per-cloud tree sits at its root (./google)
     path = "./${var.cluster.tree}"
     # kyverno-policies before the image policy and its exception, and with
-    # database.provider cnpg the cloudnative-pg platform component (its CRDs)
-    # before the database-cnpg kinds
+    # database.provider cnpg the cloudnative-pg and cert-manager platform
+    # components (their CRDs) before the database-cnpg kinds
     depends_on = local.seed_depends_on
     # keyless clusters pin this repo's publish identity; KMS-keyed clusters
     # verify against the cosign-pub Secret instead

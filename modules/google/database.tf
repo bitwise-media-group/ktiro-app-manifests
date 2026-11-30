@@ -2,17 +2,13 @@
 # SPDX-License-Identifier: MIT
 
 # ktiro's database plumbing on Google Cloud (docs/adr/0004), for the
-# manifests' database-cnpg component and password syncs
-# (manifests/components/database-cnpg, manifests/google). Nothing here exists
-# while var.database.provider is none, the default.
+# manifests' database-cnpg component (manifests/components/database-cnpg).
+# Nothing here exists while var.database.provider is none, the default.
 #
-#   - The Secret Manager containers of the four database role passwords,
-#     <cluster.secret_prefix>ktiro-database-<role>, in cluster.project: the
-#     names manifests/google/resourceset-database-secrets.yaml syncs from as
-#     ${SECRET_PREFIX}ktiro-database-<role>. ktiro/ktiro-secrets reads them
-#     (roles/secretmanager.secretAccessor on each container). The VERSIONS are
-#     added out of band (gcloud secrets versions add - never terraform state),
-#     so destroying this module destroys them with the containers.
+# There are no passwords to hold: every database login is a client
+# certificate cert-manager issues and renews in the cluster, so nothing lives
+# in Secret Manager and nothing is added out of band. What this file creates:
+#
 #   - With database.backups set: the bucket the CNPG cluster archives WAL and
 #     base backups to, written by the cluster's own ktiro/ktiro-db
 #     (roles/storage.objectUser, plus roles/storage.legacyBucketReader for
@@ -24,8 +20,6 @@
 locals {
   database = var.database.provider != "none"
   cnpg     = var.database.provider == "cnpg"
-
-  database_roles = toset(local.database ? ["ktiro-migrator", "ktiro-app", "kagent", "substrate"] : [])
 
   backups = toset(var.database.backups != null ? ["true"] : [])
   backup_bucket = var.database.backups == null ? null : coalesce(
@@ -41,32 +35,6 @@ locals {
     var.database.instances != null ? { KTIRO_DATABASE_INSTANCES = tostring(var.database.instances) } : {},
     local.backup_bucket != null ? { KTIRO_DATABASE_BACKUP_BUCKET = local.backup_bucket } : {},
   )
-}
-
-resource "google_secret_manager_secret" "database" {
-  for_each = local.database_roles
-
-  project   = var.cluster.project
-  secret_id = "${var.cluster.secret_prefix}ktiro-database-${each.key}"
-
-  labels = {
-    "app-kubernetes-io-name" = "ktiro"
-  }
-
-  replication {
-    auto {}
-  }
-}
-
-# Accessor only: the sync reads versions, nothing else. Version writes stay
-# out of band.
-resource "google_secret_manager_secret_iam_member" "database" {
-  for_each = google_secret_manager_secret.database
-
-  project   = each.value.project
-  secret_id = each.value.secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = local.members.ktiro-secrets
 }
 
 resource "google_storage_bucket" "backups" {

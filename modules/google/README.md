@@ -3,8 +3,8 @@
 Installs the ktiro prototype onto a [terraform-google-gke-flux] cluster as a self-contained application, through that
 repo's `modules/application`: the seed (`application-ktiro`), the `ktiro-vars` ConfigMap and the pre-created `ktiro`
 namespace. By default ktiro holds no cloud identity and no state, so there is nothing else to create. Two optional
-inputs add it: `encryption` (a Cloud KMS key per tenant) and `database` (the database passwords' Secret Manager
-containers and an optional backup bucket). Every grant either makes is a direct [Workload Identity Federation] grant to
+inputs add it: `encryption` (a Cloud KMS key per tenant) and `database` (the in-cluster database's seed keys and an
+optional backup bucket). Every grant either makes is a direct [Workload Identity Federation] grant to
 a Kubernetes service account's principal, on the one resource it needs; there is no Google service account and no
 `iam.gke.io/gcp-service-account` annotation.
 
@@ -72,22 +72,11 @@ database keys itself, and only when they differ from the defaults the manifests 
 | `database.backups.bucket` | `KTIRO_DATABASE_BACKUP_BUCKET` | `database.backups` set                            |
 
 Every other `KTIRO_DATABASE_*` key keeps its manifest default. With `cnpg`, the seed also waits for the `cloudnative-pg`
-platform component (`seed_depends_on`), which the cluster must elect in its `PLATFORM_COMPONENTS`.
+and `cert-manager` platform components (`seed_depends_on`), which the cluster must elect in its `PLATFORM_COMPONENTS`.
 
-Any provider but `none` creates the four role-password containers in the cluster's project, named under the cluster's
-`secret_prefix` exactly as the manifests' `${SECRET_PREFIX}ktiro-database-<role>`: `ktiro-migrator`, `ktiro-app`,
-`kagent` and `substrate`. `ktiro/ktiro-secrets`, which runs the syncs, gets `roles/secretmanager.secretAccessor` on
-each. The passwords never touch terraform state: add a version to each container out of band, once, after the apply.
-
-```sh
-for role in ktiro-migrator ktiro-app kagent substrate; do
-  openssl rand -base64 32 | tr -d '\n' |
-    gcloud secrets versions add "<secret_prefix>ktiro-database-${role}" --project <project> --data-file=-
-done
-```
-
-The syncs, and CloudNativePG's bootstrap, wait until the versions exist. Destroying the module destroys the containers
-and their versions.
+Nothing else is needed for the logins, and nothing is added out of band: every database login is a TLS client
+certificate that cert-manager issues and renews in the cluster ([ADR 0004], amended), so there is no password and no
+Secret Manager container.
 
 `database.backups = { location = "EU" }` (cnpg only) adds the bucket CloudNativePG archives WAL and daily base backups
 to, named `<project>-<cluster name>-ktiro-db-backups` unless `bucket` names it. It has uniform access, public access
@@ -131,8 +120,6 @@ the bucket alone.
 | [google_kms_crypto_key_iam_member.encrypter_decrypter](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_kms_crypto_key_iam_member.version_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_kms_key_ring.main](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_key_ring) | resource |
-| [google_secret_manager_secret.database](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret) | resource |
-| [google_secret_manager_secret_iam_member.database](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret_iam_member) | resource |
 | [google_storage_bucket.backups](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
 | [google_storage_bucket_iam_member.backups](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
 | [google_storage_bucket_iam_member.backups_bucket_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
@@ -142,7 +129,7 @@ the bucket alone.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | cluster | The cluster to install ktiro onto: pass terraform-google-gke-flux's application\_target output verbatim (through<br/>terraform\_remote\_state or any other channel). It is handed to that repo's modules/application unchanged, and<br/>supplies the platform registry the image is published beneath (oci://<platform\_registry>/manifests/ktiro) and the<br/>signing mode (keyless clusters verify the image against signed\_identity\_subject, KMS-keyed clusters against the<br/>cosign-pub Secret). | <pre>object({<br/>    name              = string<br/>    namespace         = string<br/>    platform_registry = string<br/>    tree              = string<br/>    issuer            = optional(string)<br/>    keyed             = bool<br/>    project           = string<br/>    project_number    = string<br/>    workload_pool     = string<br/>    secret_prefix     = string<br/><br/>    location             = optional(string)<br/>    node_locations       = optional(set(string), [])<br/>    node_service_account = optional(string)<br/>  })</pre> | n/a | yes |
-| database | ktiro's database (docs/adr/0004), published to the manifests as KTIRO\_DATABASE\_* keys in ktiro-vars (extra\_vars<br/>cannot set KTIRO\_* keys). The default, provider none, creates and publishes nothing, so callers without a database<br/>plan no change; every other KTIRO\_DATABASE\_* key keeps the default the manifests carry.<br/>  - provider: none (no database) or cnpg (the in-cluster CloudNativePG cluster of the manifests' database-cnpg<br/>    component; the cluster must elect the cloudnative-pg platform component, which the seed then depends on).<br/>    Anything but none also creates the four password containers <cluster.secret\_prefix>ktiro-database-<role> in<br/>    cluster.project, readable by ktiro/ktiro-secrets, and publishes KTIRO\_DATABASE\_PROVIDER.<br/>  - instances: CNPG instances (KTIRO\_DATABASE\_INSTANCES); null keeps the manifests' 3. 1 suits a dev cluster.<br/>  - backups: a backup bucket (KTIRO\_DATABASE\_BACKUP\_BUCKET) the CNPG cluster's ktiro/ktiro-db writes; null, no<br/>    backups. location is the bucket's location; bucket its name, null meaning<br/>    <cluster.project>-<cluster.name>-ktiro-db-backups. | <pre>object({<br/>    provider  = optional(string, "none")<br/>    instances = optional(number)<br/>    backups = optional(object({<br/>      location = string<br/>      bucket   = optional(string)<br/>    }))<br/>  })</pre> | `{}` | no |
+| database | ktiro's database (docs/adr/0004), published to the manifests as KTIRO\_DATABASE\_* keys in ktiro-vars (extra\_vars<br/>cannot set KTIRO\_* keys). The default, provider none, creates and publishes nothing, so callers without a database<br/>plan no change; every other KTIRO\_DATABASE\_* key keeps the default the manifests carry.<br/>  - provider: none (no database) or cnpg (the in-cluster CloudNativePG cluster of the manifests' database-cnpg<br/>    component; the cluster must elect the cloudnative-pg and cert-manager platform components, which the seed<br/>    then depends on). Anything but none publishes KTIRO\_DATABASE\_PROVIDER. Its logins are client certificates<br/>    issued in-cluster, so nothing is created in Secret Manager.<br/>  - instances: CNPG instances (KTIRO\_DATABASE\_INSTANCES); null keeps the manifests' 3. 1 suits a dev cluster.<br/>  - backups: a backup bucket (KTIRO\_DATABASE\_BACKUP\_BUCKET) the CNPG cluster's ktiro/ktiro-db writes; null, no<br/>    backups. location is the bucket's location; bucket its name, null meaning<br/>    <cluster.project>-<cluster.name>-ktiro-db-backups. | <pre>object({<br/>    provider  = optional(string, "none")<br/>    instances = optional(number)<br/>    backups = optional(object({<br/>      location = string<br/>      bucket   = optional(string)<br/>    }))<br/>  })</pre> | `{}` | no |
 | encryption | Turns on ktiro's application-level encryption (docs/adr/0006): a Cloud KMS key ring holding one key per tenant<br/>(var.tenants), each usable by the ktiro server's Kubernetes service account ktiro/ktiro through a direct Workload<br/>Identity Federation grant on that key, and by nothing else. Null, the default, creates none of it, so callers that<br/>predate encryption plan no change. The project needs the Cloud KMS API enabled.<br/>  - location: the key ring's Cloud KMS location, a region (europe-west2) or multi-region (europe).<br/>  - project: the project the key ring lives in; null means cluster.project.<br/>  - key\_ring: the key ring's name. Cloud KMS never deletes a key ring, so the name is taken for good.<br/>  - rotation\_period: each key's automatic rotation period, whole seconds with an s suffix, at least a day<br/>    (86400s); 90 days by default. ktiro's rewrap job follows the rotation (internal/crypto).<br/>  - protection\_level: SOFTWARE or HSM. | <pre>object({<br/>    location         = string<br/>    project          = optional(string)<br/>    key_ring         = optional(string, "ktiro")<br/>    rotation_period  = optional(string, "7776000s")<br/>    protection_level = optional(string, "SOFTWARE")<br/>  })</pre> | `null` | no |
 | extra\_vars | Further ktiro-vars keys merged beside the ones this module owns. Keys must be SCREAMING\_SNAKE\_CASE and must not be<br/>one of this module's own keys (KTIRO\_*): set those through their own inputs. | `map(string)` | `{}` | no |
 | host | The label ktiro is served under, published as KTIRO\_HOST: the prototype is https://<host>.<PLATFORM\_DOMAIN>, on the<br/>platform gateway's wildcard listener and certificate, and public (no sign-in). An RFC-1035 label. | `string` | `"ktiro"` | no |
@@ -159,8 +146,7 @@ the bucket alone.
 | host | The host label: ktiro is served at https://<host>.<PLATFORM\_DOMAIN>. The domain is a cluster var terraform does not<br/>see here, so the full URL is the caller's to compose. |
 | key\_uris | Each tenant's KEK as the gocloud.dev URI the Tenant resource's spec.kms.keyURI takes, keyed by slug:<br/>gcpkms://projects/<project>/locations/<location>/keyRings/<key\_ring>/cryptoKeys/tenant-<slug>. Empty without<br/>encryption. |
 | release | The seed release (application-ktiro) in the cluster's flux namespace, reconciled by every apply. |
-| secrets | The database password containers, keyed by role (ktiro-migrator, ktiro-app, kagent, substrate): the resource id<br/>and the prefixed secret id. Empty without a database. Versions are added out of band, never through terraform:<br/>openssl rand -base64 32 \| tr -d '\n' \| gcloud secrets versions add <secret\_id> --project <project> --data-file=-. |
 | seed\_depends\_on | The platform components the seed's Kustomization waits for: kyverno-policies, plus cloudnative-pg with database.provider cnpg. |
 | vars | The ktiro-vars ConfigMap contents: the host label, the image signing subject, any KTIRO\_DATABASE\_* keys database sets, plus extra\_vars. |
-| workload\_members | The direct Workload Identity Federation principal of each Kubernetes service account this module grants to, keyed<br/>by service account (all in namespace ktiro): ktiro (the tenant keys) with encryption, ktiro-secrets (the password<br/>containers) with a database, and ktiro-db (the backup bucket) with backups. No Google service account is involved,<br/>so no service account needs an iam.gke.io/gcp-service-account annotation. |
+| workload\_members | The direct Workload Identity Federation principal of each Kubernetes service account this module grants to, keyed<br/>by service account (all in namespace ktiro): ktiro (the tenant keys) with encryption, and ktiro-db (the backup<br/>bucket) with backups. No Google service account is involved,<br/>so no service account needs an iam.gke.io/gcp-service-account annotation. |
 <!-- END_TF_DOCS -->

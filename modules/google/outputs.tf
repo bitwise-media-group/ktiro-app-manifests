@@ -39,29 +39,14 @@ output "key_uris" {
 output "workload_members" {
   description = <<-EOT
     The direct Workload Identity Federation principal of each Kubernetes service account this module grants to, keyed
-    by service account (all in namespace ktiro): ktiro (the tenant keys) with encryption, ktiro-secrets (the password
-    containers) with a database, and ktiro-db (the backup bucket) with backups. No Google service account is involved,
+    by service account (all in namespace ktiro): ktiro (the tenant keys) with encryption, and ktiro-db (the backup
+    bucket) with backups. No Google service account is involved,
     so no service account needs an iam.gke.io/gcp-service-account annotation.
   EOT
   value = merge(
     var.encryption != null ? { ktiro = local.members.ktiro } : {},
-    local.database ? { ktiro-secrets = local.members.ktiro-secrets } : {},
     local.backup_bucket != null ? { ktiro-db = local.members.ktiro-db } : {},
   )
-}
-
-output "secrets" {
-  description = <<-EOT
-    The database password containers, keyed by role (ktiro-migrator, ktiro-app, kagent, substrate): the resource id
-    and the prefixed secret id. Empty without a database. Versions are added out of band, never through terraform:
-    openssl rand -base64 32 | tr -d '\n' | gcloud secrets versions add <secret_id> --project <project> --data-file=-.
-  EOT
-  value = {
-    for role, secret in google_secret_manager_secret.database : role => {
-      id        = "projects/${var.cluster.project}/secrets/${secret.secret_id}"
-      secret_id = secret.secret_id
-    }
-  }
 }
 
 output "backup_bucket" {

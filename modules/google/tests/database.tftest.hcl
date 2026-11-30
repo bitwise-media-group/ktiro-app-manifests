@@ -3,9 +3,10 @@
 
 # Plan-time contract tests for the database plumbing, with mocked google and
 # helm providers: nothing by default (ktiro-vars unchanged), the cnpg opt-in
-# (vars, the seed's cloudnative-pg dependency, the four password containers
-# and their accessor grants), the optional backup bucket and its grants, and
-# the input guards.
+# (vars, the seed's cloudnative-pg and cert-manager dependencies, and no
+# Secret Manager resources: logins are client certificates issued
+# in-cluster), the optional backup bucket and its grants, and the input
+# guards.
 
 mock_provider "google" {}
 
@@ -36,8 +37,8 @@ run "off_by_default" {
   }
 
   assert {
-    condition     = length(google_secret_manager_secret.database) == 0 && length(google_storage_bucket.backups) == 0
-    error_message = "without a database there are no password containers and no bucket"
+    condition     = length(google_storage_bucket.backups) == 0
+    error_message = "without a database there is no bucket"
   }
 
   assert {
@@ -46,7 +47,7 @@ run "off_by_default" {
   }
 
   assert {
-    condition     = output.secrets == {} && output.backup_bucket == null && length(output.workload_members) == 0
+    condition     = output.backup_bucket == null && length(output.workload_members) == 0
     error_message = "without a database the outputs are empty"
   }
 }
@@ -72,44 +73,13 @@ run "cnpg" {
   }
 
   assert {
-    condition     = output.seed_depends_on == toset(["kyverno-policies", "cloudnative-pg"])
-    error_message = "with cnpg the seed also waits for the cloudnative-pg platform component"
+    condition     = output.seed_depends_on == toset(["kyverno-policies", "cloudnative-pg", "cert-manager"])
+    error_message = "with cnpg the seed also waits for the cloudnative-pg and cert-manager platform components"
   }
 
   assert {
-    condition = (
-      toset([for secret in google_secret_manager_secret.database : secret.secret_id]) == toset([
-        "ci-test-ktiro-database-ktiro-migrator",
-        "ci-test-ktiro-database-ktiro-app",
-        "ci-test-ktiro-database-kagent",
-        "ci-test-ktiro-database-substrate",
-      ])
-      && alltrue([for secret in google_secret_manager_secret.database : secret.project == "ci-test-project"])
-    )
-    error_message = "there is one container per database role, named under cluster.secret_prefix in cluster.project"
-  }
-
-  assert {
-    condition = (
-      keys(google_secret_manager_secret_iam_member.database) == keys(google_secret_manager_secret.database)
-      && alltrue([
-        for role, grant in google_secret_manager_secret_iam_member.database :
-        grant.secret_id == google_secret_manager_secret.database[role].secret_id
-        && grant.role == "roles/secretmanager.secretAccessor"
-        && grant.member == "principal://iam.googleapis.com/projects/111111111111/locations/global/workloadIdentityPools/ci-test-project.svc.id.goog/subject/ns/ktiro/sa/ktiro-secrets"
-      ])
-    )
-    error_message = "ktiro/ktiro-secrets may read each container, granted on that container"
-  }
-
-  assert {
-    condition     = output.secrets["ktiro-app"].secret_id == "ci-test-ktiro-database-ktiro-app" && output.secrets["ktiro-app"].id == "projects/ci-test-project/secrets/ci-test-ktiro-database-ktiro-app"
-    error_message = "secrets lists each container's id and secret id"
-  }
-
-  assert {
-    condition     = length(google_storage_bucket.backups) == 0 && output.workload_members == tomap({ ktiro-secrets = "principal://iam.googleapis.com/projects/111111111111/locations/global/workloadIdentityPools/ci-test-project.svc.id.goog/subject/ns/ktiro/sa/ktiro-secrets" })
-    error_message = "without backups there is no bucket, and only ktiro-secrets is granted anything"
+    condition     = length(google_storage_bucket.backups) == 0 && length(output.workload_members) == 0
+    error_message = "without backups there is no bucket, and no workload is granted anything"
   }
 }
 

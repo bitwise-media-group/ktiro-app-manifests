@@ -23,27 +23,26 @@
 #   KTIRO_DATABASE_PORT      5432
 #   KTIRO_DATABASE_NAME      ktiro
 #   KTIRO_DATABASE_SSLMODE   verify-full
-#   KTIRO_DATABASE_AUTH      password (gcp-iam, aws-iam later)
+#   KTIRO_DATABASE_AUTH      cert (gcp-iam, aws-iam later)
 #   KTIRO_DATABASE_USER      ktiro_app
 #   KTIRO_DATABASE_MIGRATOR_USER  ktiro_migrator
 #
-# and three Secret references, mounted as files rather than env so a
-# password never shows in the pod spec:
+# No password exists anywhere (docs/adr/0004): with cert auth each login is
+# a TLS client certificate cert-manager issues and renews in this namespace
+# (../components/database-cnpg), mounted as files with all three of its keys:
 #
-#   KTIRO_DATABASE_ROOT_CA_SECRET  ktiro-db-ca, key ca.crt only (the CNPG
-#     CA Secret also holds the CA key, which is never projected)
-#     -> KTIRO_DATABASE_ROOT_CA_FILE
-#   KTIRO_DATABASE_PASSWORD_SECRET  ktiro-database-ktiro-app, key password
-#     -> KTIRO_DATABASE_PASSWORD_FILE
-#   KTIRO_DATABASE_MIGRATOR_PASSWORD_SECRET  ktiro-database-ktiro-migrator
-#     -> KTIRO_DATABASE_MIGRATOR_PASSWORD_FILE
+#   KTIRO_DATABASE_CERT_SECRET  ktiro-database-ktiro-app
+#     -> KTIRO_DATABASE_CERT_FILE, KTIRO_DATABASE_KEY_FILE, and its ca.crt as
+#        KTIRO_DATABASE_ROOT_CA_FILE
+#   KTIRO_DATABASE_MIGRATOR_CERT_SECRET  ktiro-database-ktiro-migrator
+#     -> KTIRO_DATABASE_MIGRATOR_CERT_FILE, KTIRO_DATABASE_MIGRATOR_KEY_FILE
 #
-# The password Secrets are synced from the cloud's secret manager by the
-# tree (../google/resourceset-database-secrets.yaml) in every mode; with
-# gcp-iam or aws-iam neither is mounted. ROOT_CA_SECRET=none mounts no CA
-# (a managed service whose CA is in the image's trust store; an empty value
-# would only select the default). Unset, the
-# provider is none: no database, and the pod spec is the prototype's.
+# The server re-reads them at every TLS handshake, so a renewal needs no
+# restart. With gcp-iam or aws-iam neither is mounted, and
+# KTIRO_DATABASE_ROOT_CA_SECRET may name a Secret whose ca.crt verifies the
+# managed server; its default, none, uses the image's trust store (an empty
+# value would only select the default). Unset, the provider is none: no
+# database, and the pod spec is the prototype's.
 #
 # Why a resourcesTemplate rather than plain objects: the image tag comes from
 # the ktiro-image provider (input-provider.yaml), so a new edge build rolls
@@ -68,8 +67,8 @@ spec:
   # inputs, and static ones would be flattened in beside them.
   resourcesTemplate: |
     << $db := ne "${KTIRO_DATABASE_PROVIDER:=none}" "none" >>
-    << $password := eq "${KTIRO_DATABASE_AUTH:=password}" "password" >>
-    << $ca := ne "${KTIRO_DATABASE_ROOT_CA_SECRET:=ktiro-db-ca}" "none" >>
+    << $cert := eq "${KTIRO_DATABASE_AUTH:=cert}" "cert" >>
+    << $ca := and (not $cert) (ne "${KTIRO_DATABASE_ROOT_CA_SECRET:=none}" "none") >>
     ---
     apiVersion: v1
     kind: ServiceAccount
@@ -135,20 +134,26 @@ spec:
                 - name: KTIRO_DATABASE_SSLMODE
                   value: << "${KTIRO_DATABASE_SSLMODE:=verify-full}" | quote >>
                 - name: KTIRO_DATABASE_AUTH
-                  value: << "${KTIRO_DATABASE_AUTH:=password}" | quote >>
+                  value: << "${KTIRO_DATABASE_AUTH:=cert}" | quote >>
                 - name: KTIRO_DATABASE_USER
                   value: << "${KTIRO_DATABASE_USER:=ktiro_app}" | quote >>
                 - name: KTIRO_DATABASE_MIGRATOR_USER
                   value: << "${KTIRO_DATABASE_MIGRATOR_USER:=ktiro_migrator}" | quote >>
+                << if $cert >>
+                - name: KTIRO_DATABASE_ROOT_CA_FILE
+                  value: /etc/ktiro/database/app/ca.crt
+                - name: KTIRO_DATABASE_CERT_FILE
+                  value: /etc/ktiro/database/app/tls.crt
+                - name: KTIRO_DATABASE_KEY_FILE
+                  value: /etc/ktiro/database/app/tls.key
+                - name: KTIRO_DATABASE_MIGRATOR_CERT_FILE
+                  value: /etc/ktiro/database/migrator/tls.crt
+                - name: KTIRO_DATABASE_MIGRATOR_KEY_FILE
+                  value: /etc/ktiro/database/migrator/tls.key
+                << end >>
                 << if $ca >>
                 - name: KTIRO_DATABASE_ROOT_CA_FILE
                   value: /etc/ktiro/database/ca/ca.crt
-                << end >>
-                << if $password >>
-                - name: KTIRO_DATABASE_PASSWORD_FILE
-                  value: /etc/ktiro/database/app/password
-                - name: KTIRO_DATABASE_MIGRATOR_PASSWORD_FILE
-                  value: /etc/ktiro/database/migrator/password
                 << end >>
                 << end >>
               ports:
@@ -176,14 +181,9 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              << if and $db (or $ca $password) >>
+              << if and $db (or $ca $cert) >>
               volumeMounts:
-                << if $ca >>
-                - name: database-ca
-                  mountPath: /etc/ktiro/database/ca
-                  readOnly: true
-                << end >>
-                << if $password >>
+                << if $cert >>
                 - name: database-app
                   mountPath: /etc/ktiro/database/app
                   readOnly: true
@@ -191,33 +191,39 @@ spec:
                   mountPath: /etc/ktiro/database/migrator
                   readOnly: true
                 << end >>
+                << if $ca >>
+                - name: database-ca
+                  mountPath: /etc/ktiro/database/ca
+                  readOnly: true
+                << end >>
               << end >>
-          << if and $db (or $ca $password) >>
+          << if and $db (or $ca $cert) >>
           volumes:
+            << if $cert >>
+            # cert-manager's certificate Secrets: the login's own key and
+            # certificate, and the database CA's certificate (never its key)
+            << range $v := list (dict "name" "database-app" "secret" "${KTIRO_DATABASE_CERT_SECRET:=ktiro-database-ktiro-app}") (dict "name" "database-migrator" "secret" "${KTIRO_DATABASE_MIGRATOR_CERT_SECRET:=ktiro-database-ktiro-migrator}") >>
+            - name: << $v.name >>
+              secret:
+                secretName: << $v.secret >>
+                defaultMode: 288 # 0440
+                items:
+                  - key: tls.crt
+                    path: tls.crt
+                  - key: tls.key
+                    path: tls.key
+                  - key: ca.crt
+                    path: ca.crt
+            << end >>
+            << end >>
             << if $ca >>
             - name: database-ca
               secret:
-                secretName: ${KTIRO_DATABASE_ROOT_CA_SECRET:=ktiro-db-ca}
+                secretName: ${KTIRO_DATABASE_ROOT_CA_SECRET:=none}
                 defaultMode: 288 # 0440
                 items:
                   - key: ca.crt
                     path: ca.crt
-            << end >>
-            << if $password >>
-            - name: database-app
-              secret:
-                secretName: ${KTIRO_DATABASE_PASSWORD_SECRET:=ktiro-database-ktiro-app}
-                defaultMode: 288 # 0440
-                items:
-                  - key: password
-                    path: password
-            - name: database-migrator
-              secret:
-                secretName: ${KTIRO_DATABASE_MIGRATOR_PASSWORD_SECRET:=ktiro-database-ktiro-migrator}
-                defaultMode: 288 # 0440
-                items:
-                  - key: password
-                    path: password
             << end >>
           << end >>
     ---

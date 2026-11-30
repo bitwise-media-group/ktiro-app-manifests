@@ -59,7 +59,7 @@ seed's newest-tag pick only ever lands on a build of this repository.
 ```text
 manifests/                     <- the image root (patchy build packages it)
   common/                      cloud-neutral: the namespace, the server, its route, the image policy
-  google/                      + ../common, the GKE health check, the database password syncs
+  google/                      + ../common and the GKE health check
   components/database-cnpg/    the optional CloudNativePG cluster, inert unless KTIRO_DATABASE_PROVIDER=cnpg
   components/agent-runtime/    agentgateway (Substrate and kagent next), inert unless KTIRO_AGENT_RUNTIME=enabled
 modules/google                 the installer: one module call against a cluster's application_target
