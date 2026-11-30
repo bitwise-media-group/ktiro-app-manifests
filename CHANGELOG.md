@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/bitwise-media-group/ktiro-app-manifests/compare/v0.3.0...v0.3.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** source the cluster modules from the Terraform registry ([412416d](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/412416d6b27a7202d592b4dc9ec8396354f6786f))
+
 ## 0.3.0 (2026-11-30)
 
 
