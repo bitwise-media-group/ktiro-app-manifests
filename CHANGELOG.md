@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.0](https://github.com/bitwise-media-group/ktiro-app-manifests/compare/v0.3.1...v0.4.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* modules/google's secrets output is gone, as are the KTIRO_DATABASE_PASSWORD_SECRET and KTIRO_DATABASE_MIGRATOR_PASSWORD_SECRET seed variables; KTIRO_DATABASE_AUTH defaults to cert, and a cnpg cluster must elect cert-manager.
+
+### Features
+
+* **agent-runtime:** install agentgateway under its own image policy ([0daafb1](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/0daafb16a8c5f25b6ac564b67f7ec2210c25afab))
+* **agentgateway:** mirror the agentgateway CRD and controller charts ([14c9772](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/14c9772a7b735c4dded7d7923e6773d0a9ef04d9))
+* **kagent:** mirror the kagent CRD and controller charts ([6282528](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/6282528284fa4d6fdbca535d95e62172b088e0a7))
+* log in to the database by client certificate ([50f45f8](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/50f45f81e4876aff0f54cec1fd3f8786e9d8b08c))
+* **mirror:** publish an agent runtime mirror signed as this repository ([5c06eb1](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/5c06eb118fdfc47dbafa0b9079635e03e46f7a5e))
+* **substrate:** mirror the Agent Substrate charts ([eda8b85](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/eda8b85c940720e32daaee5d830cf662c2e0e605))
+
+
+### Bug Fixes
+
+* **deps:** update bitwise-media-group/github-workflows action to v8.5.1 ([#25](https://github.com/bitwise-media-group/ktiro-app-manifests/issues/25)) ([c6a30ec](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/c6a30ecddcfbd8b5419cf79185fe48cf64b6ebd6))
+* **deps:** update jdx/mise-action action to v5.4.0 ([#16](https://github.com/bitwise-media-group/ktiro-app-manifests/issues/16)) ([5f905b5](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/5f905b53d7fca47512b18a9726fa48992b8d220a))
+* **deps:** update jdx/mise-action action to v5.5.0 ([#18](https://github.com/bitwise-media-group/ktiro-app-manifests/issues/18)) ([5a9806b](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/5a9806b37d26e783e59ddabea36cb488f8ee2b89))
+* **deps:** update jdx/mise-action action to v5.6.0 ([#26](https://github.com/bitwise-media-group/ktiro-app-manifests/issues/26)) ([67c34ad](https://github.com/bitwise-media-group/ktiro-app-manifests/commit/67c34ad5c07b8fb2af7278ff3f9e38c8209fda9d))
+
 ## [0.3.1](https://github.com/bitwise-media-group/ktiro-app-manifests/compare/v0.3.0...v0.3.1) (2026-11-30)
 
 
