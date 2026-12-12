@@ -12,7 +12,7 @@ chart:
   repo: oci://ghcr.io/kagent-dev/kagent/helm
   name: kagent
   lockstep: kagent
-  version: "1.0.1"
+  version: "1.0.2"
   versionConstraint: ">=1.0.1 <1.1.0"
   verifyUpstream:
     provider: none

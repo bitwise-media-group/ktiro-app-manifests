@@ -20,10 +20,10 @@ metadata:
   name: "kagent-controller"
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 
@@ -35,10 +35,10 @@ metadata:
   name: "kagent-default"
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 
@@ -50,10 +50,10 @@ metadata:
   name: kagent-ui
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 
@@ -65,10 +65,10 @@ metadata:
   name: kagent-builtin-prompts
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     kagent.dev/prompt-library: "true"
@@ -187,10 +187,10 @@ metadata:
   name: kagent-controller
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: controller
@@ -210,10 +210,10 @@ data:
     gateway:
       publicUrl: http://kagent-controller.kagent.svc.cluster.local:8083
     harnessImages:
-      claude: ghcr.io/kagent-dev/kagent/claude-harness@sha256:111d28bc8552469b028d91ecd2352c9d44811aba07be12b1e6868db7948f904e
-      codex: ghcr.io/kagent-dev/kagent/codex-harness@sha256:6885f229b4ee70c9babf37f89ef5d93438eab049875e5bc129799fef6e4cfd19
-      kagent: ghcr.io/kagent-dev/kagent/golang-adk@sha256:d3b1151d39c529a6f921a58a995ff699963012001d2e5075f69bf613abebc24d
-      release: 1.0.1
+      claude: ghcr.io/kagent-dev/kagent/claude-harness@sha256:d1a289d3d376714839933ace309667fb071f1bf1b81a205b8f10caa27da3c260
+      codex: ghcr.io/kagent-dev/kagent/codex-harness@sha256:c986eaedd10b69a8f85b1029c808fb6d0fc3528e502073a111ea01c464f54903
+      kagent: ghcr.io/kagent-dev/kagent/golang-adk@sha256:b30410d8b267e570db18343feda6582766da1feb64d337ba398bd416da247692
+      release: 1.0.2
     kubernetes:
       namespace: kagent
       watchNamespaces: []
@@ -270,10 +270,10 @@ metadata:
   name: kagent-ui
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 data:
@@ -289,10 +289,10 @@ metadata:
   name: kagent-ui-config
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 data:
@@ -477,10 +477,10 @@ kind: ClusterRole
 metadata:
   name: kagent-management-role
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 rules:
@@ -524,10 +524,10 @@ kind: ClusterRole
 metadata:
   name: kagent-reconciliation-role
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 rules:
@@ -639,10 +639,10 @@ kind: ClusterRoleBinding
 metadata:
   name: kagent-management-rolebinding
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 roleRef:
@@ -661,10 +661,10 @@ kind: ClusterRoleBinding
 metadata:
   name: kagent-reconciliation-rolebinding
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 roleRef:
@@ -684,10 +684,10 @@ metadata:
   name: kagent-leader-election-role
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: controller
@@ -719,10 +719,10 @@ metadata:
   name: kagent-leader-election-rolebinding
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: controller
@@ -792,10 +792,10 @@ metadata:
   name: kagent-controller
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: controller
@@ -819,10 +819,10 @@ metadata:
   name: kagent-ui
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: ui
@@ -953,10 +953,10 @@ metadata:
   name: kagent-controller
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
     app.kubernetes.io/component: controller
@@ -970,7 +970,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/configmap: b33618fd4670fa67edff071b29ac6b321aa359f5db67d53119a2e9b19e9c3e82
+        checksum/configmap: 1ec82888022317dc339470074970803be81f69d9c86d94b9d4a778033a254d4e
       labels:
         app.kubernetes.io/component: controller
         app.kubernetes.io/instance: kagent
@@ -1000,7 +1000,7 @@ spec:
                 path: database-owner-url
       containers:
         - name: controller
-          image: "ghcr.io/kagent-dev/kagent/controller:1.0.1"
+          image: "ghcr.io/kagent-dev/kagent/controller:1.0.2"
           imagePullPolicy: IfNotPresent
           args: ["--config=/etc/kagent/controller.yaml"]
           env:
@@ -1061,10 +1061,10 @@ metadata:
   name: kagent-ui
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 spec:
@@ -1077,8 +1077,8 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/configmap: 336a358fecfad6c459eeb406c4b412d21f7c85f05eb330321412218056320d49
-        checksum/ui-config: 87cdf0a164db0d8ba560c53b4b796b071233c95b927b71ef06044b0bcdf994a7
+        checksum/configmap: d29f4a5b5e8b4e5f80ba02db1751f5f3aaae184866873280280335d874741c99
+        checksum/ui-config: 645e3e227473a71609e4b3b2d3aa195f3e9099746ad8cb22c5b388aec3a57330
       labels:
         app.kubernetes.io/component: ui
         app.kubernetes.io/instance: kagent
@@ -1104,7 +1104,7 @@ spec:
               drop:
               - ALL
             readOnlyRootFilesystem: true
-          image: "ghcr.io/kagent-dev/kagent/ui:1.0.1"
+          image: "ghcr.io/kagent-dev/kagent/ui:1.0.2"
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
@@ -1149,6 +1149,7 @@ spec:
 ---
 # Source: kagent/templates/openshift-route.yaml
 #if route crd exists and the route is enabled
+
 ---
 # Source: kagent/templates/toolserver-api.yaml
 apiVersion: api.kagent.dev/v1alpha3
@@ -1157,10 +1158,10 @@ metadata:
   name: kagent-api
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 spec:
@@ -1178,10 +1179,10 @@ metadata:
   name: kagent-tool-server
   namespace: kagent
   labels:
-    helm.sh/chart: kagent-1.0.1
+    helm.sh/chart: kagent-1.0.2
     app.kubernetes.io/name: kagent
     app.kubernetes.io/instance: kagent
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: kagent
 spec:
@@ -1202,8 +1203,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: kagent
     app.kubernetes.io/part-of: kagent
-    app.kubernetes.io/version: 1.0.1
-    helm.sh/chart: kagent-1.0.1
+    app.kubernetes.io/version: 1.0.2
+    helm.sh/chart: kagent-1.0.2
     kagent.dev/worker-pool-name: kagent-default
     kagent.dev/worker-pool-namespace: kagent
 spec:
