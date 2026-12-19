@@ -13,7 +13,7 @@ chart:
   repo: oci://cr.agentgateway.dev/charts
   name: agentgateway-crds
   lockstep: agentgateway
-  version: "v1.7.0"
+  version: "v1.8.1"
   versionConstraint: ">=1.7.0 <1.8.0"
   verifyUpstream:
     provider: none
