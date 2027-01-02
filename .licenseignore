@@ -12,3 +12,4 @@ charts/**/security/**
 charts/**/images.lock.yaml
 charts/**/images.extra.yaml
 **/allowlist.yaml
+security/allowlists/**
