@@ -1,35 +1,35 @@
 chart:
   name: substrate
-  version: 1.0.1
-  upstreamTgzSha256: d01ddb5da82935cb23d230618552c6702d49f2d493d2fd824a20102ef83f6812
+  version: 1.1.0
+  upstreamTgzSha256: a43a519e75d0a93cb206ff3ef57d67eeeffafab36037c88ab593ade4e3b53954
 images:
-  - source: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
-    digest: sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+  - source: cr.agentgateway.dev/agentgateway:v0.0.0-alpha.9dcde506@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9
+    digest: sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/cr.agentgateway.dev/agentgateway:v1.7.0
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/cr.agentgateway.dev/agentgateway:v0.0.0-alpha.9dcde506
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.1
-    digest: sha256:f27e38b0616c22caf067612105f569bd8ec54860bb6a6bb36862fd1d6130060a
+  - source: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.1.0
+    digest: sha256:437256c878c697233f75078475ac89860ddc2e440fa5857fdc9aba336a56b43d
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/ate-idp-server:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/ateapi:v1.0.1
-    digest: sha256:fb8e2c71e8f8c2f22748ae0994ea1313b16fb774d626bf0cdcfce5fb335b6f47
+  - source: ghcr.io/kagent-dev/substrate/ateapi:v1.1.0
+    digest: sha256:de3bd74b35256ea1e8217eca0b7e046bb3712ddbcafa55686ca7adcf5f192261
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/ateapi:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/ateapi:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/atecontroller:v1.0.1
-    digest: sha256:7a535bc5fe22e4db18d7444ecb2d4da9c5d344e69383ca79347932790b724829
+  - source: ghcr.io/kagent-dev/substrate/atecontroller:v1.1.0
+    digest: sha256:f94f665315804d17309b4126563b75122e53bb3b78ed324371162d4a4f524f3c
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/atecontroller:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/atecontroller:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.1
-    digest: sha256:6953ba2b57f8886dc9fb9122bb2ab098c3debe3b0cce5b14929f8efeb29f8c5b
+  - source: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.1.0
+    digest: sha256:33732abc70523aecbe84c049eefab11fb02988433d39838c16e5417403f049ce
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
-    digest: sha256:7396d01fdbf162158fdd2a24649b780fcb5b161c724e6a6824efdcb6d2442107
+  - source: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
+    digest: sha256:5e389573a8df6044f1e1ed62b7c141e7827fe2d9a6503991956b1509b944fab5
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]

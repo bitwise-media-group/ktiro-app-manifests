@@ -1,15 +1,15 @@
 chart:
   name: substrate-atelet
-  version: 1.0.1
-  upstreamTgzSha256: c576fb59afd410a3419178217e0c9de079693236b9d2456f43611b9ec2a11ab7
+  version: 1.1.0
+  upstreamTgzSha256: ed06f68bc73c7ad6d103304b2bffc5bc506b8b56dbdc9e15416de95624f107d8
 images:
-  - source: ghcr.io/kagent-dev/substrate/atelet:v1.0.1
-    digest: sha256:f72d7bf21d6424548330c75815e9efa94680bda7b40c2bbbc5e4007aabb7c043
+  - source: ghcr.io/kagent-dev/substrate/atelet:v1.1.0
+    digest: sha256:0e8521a03e77f9405163f616a09ea183fa6a28a00a068cc7cc87842ddafe5094
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/atelet:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/atelet:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]
-  - source: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
-    digest: sha256:7396d01fdbf162158fdd2a24649b780fcb5b161c724e6a6824efdcb6d2442107
+  - source: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
+    digest: sha256:5e389573a8df6044f1e1ed62b7c141e7827fe2d9a6503991956b1509b944fab5
     targets:
-      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+      google: us-central1-docker.pkg.dev/o-foundation-7e43/platform/images/ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
     platforms: ["linux/amd64", "linux/arm64"]

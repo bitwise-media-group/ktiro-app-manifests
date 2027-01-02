@@ -6,14 +6,16 @@ name: kagent
 chart:
   # kagent publishes its charts unsigned (helm push to ghcr.io, no cosign
   # signature, bundle or attestation) — documented gap. The constraint
-  # stays in the 1.0 minor: kagent and Substrate must be upgraded together.
+  # holds the major only: it bounds what the mirror may offer, not what a
+  # cluster installs. kagent and Substrate must be upgraded together, so the
+  # agent-runtime component's input-provider.yaml holds clusters to one minor.
   # Released with kagent-crds on one version stream; the lockstep group
   # bumps both in one PR.
   repo: oci://ghcr.io/kagent-dev/kagent/helm
   name: kagent
   lockstep: kagent
-  version: "1.0.1"
-  versionConstraint: ">=1.0.1 <1.1.0"
+  version: "1.1.1"
+  versionConstraint: ">=1.1.1 <2.0.0"
   verifyUpstream:
     provider: none
 discovery:
@@ -28,21 +30,21 @@ images:
   # its own.
   extra:
     # The built-in Harness runtimes (the chart's
-    # files/builtin-harness-images.json, release 1.0.1). The controller
+    # files/builtin-harness-images.json, release 1.1.1). The controller
     # launches them as Substrate actors from its ConfigMap, digest-pinned,
-    # so helm template never sees them. The 1.0.1 tags resolve to exactly
+    # so helm template never sees them. The 1.1.1 tags resolve to exactly
     # the packaged digests; bump them with the chart.
-    - image: "ghcr.io/kagent-dev/kagent/golang-adk:1.0.1"
+    - image: "ghcr.io/kagent-dev/kagent/golang-adk:1.1.1"
       reason: kagent Harness runtime, launched by the controller from config.harnessImages, not a pod spec
-    - image: "ghcr.io/kagent-dev/kagent/claude-harness:1.0.1"
+    - image: "ghcr.io/kagent-dev/kagent/claude-harness:1.1.1"
       reason: Claude Harness runtime, launched by the controller from config.harnessImages, not a pod spec
-    - image: "ghcr.io/kagent-dev/kagent/codex-harness:1.0.1"
+    - image: "ghcr.io/kagent-dev/kagent/codex-harness:1.1.1"
       reason: Codex Harness runtime, launched by the controller from config.harnessImages, not a pod spec
     # The worker image of the chart's WorkerPool kagent-default
     # (substrateWorkerPool.workerImage). Substrate launches it; the chart
     # renders it only in the WorkerPool, not a pod spec. Substrate's
     # release, not kagent's: bump it with the substrate charts.
-    - image: "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.1"
+    - image: "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0"
       reason: gVisor worker for the WorkerPool kagent-default, launched by Substrate from the WorkerPool, not a pod spec
   exclude: []
   verifyUpstream:

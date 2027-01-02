@@ -25,18 +25,27 @@ resources:
     cpu: 500m
     memory: 256Mi
 
+# Runs the certificate controller only on nodes that have these labels.
+nodeSelector:
+  kubernetes.io/os: linux
+
 # Namespace containing the Substrate API server.
 postgresClientNamespace: ate-system
 # Service account used by the Substrate API server.
 postgresClientServiceAccount: ate-api-server
 
 # Additional service accounts allowed to request PostgreSQL login certificates.
-# Each entry uses namespace/service-account=username[,username] form.
+# Each entry uses namespace/service-account=username[,username] form and may
+# not name postgres, substrate_owner_user or substrate_readwrite_user.
 postgresClients: []
 
 global:
   imageRegistry: ""
   imagePullSecrets: []
+
+# Labels added to the controller pod, next to its own `app` label, which they
+# cannot replace.
+podLabels: {}
 
 imagePullSecrets: []
 image:

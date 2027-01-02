@@ -58,40 +58,52 @@ spec:
                   EgressPolicyRefs grants additional access to the whole runtime, including
                   shared subagents. Policies resolve in this Agent's namespace. Integration
                   access inferred from models and tools is always included. Changes update
-                  existing Sessions without a new invocation or runtime restart.
+                  existing Sessions without a new invocation or runtime restart. Names are
+                  unique across kinds.
                 items:
-                  description: |-
-                    LocalObjectReference contains enough information to let you locate the
-                    referenced object inside the same namespace.
+                  description: EgressPolicyReference identifies an egress policy in
+                    the owner's namespace.
                   properties:
-                    name:
-                      default: ""
-                      description: |-
-                        Name of the referent.
-                        This field is effectively required, but due to backwards compatibility is
-                        allowed to be empty. Instances of this type with an empty value here are
-                        almost certainly wrong.
-                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    group:
+                      description: Group is the referenced API group. It defaults
+                        to api.kagent.dev.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                       type: string
+                    kind:
+                      description: Kind is the referenced kind. It defaults to EgressPolicy.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                      type: string
+                    name:
+                      description: Name is the referenced policy's name.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                  required:
+                  - name
                   type: object
-                  x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                  - message: a group other than api.kagent.dev requires its own kind
+                    rule: '!has(self.group) || self.group == ''api.kagent.dev'' ||
+                      (has(self.kind) && self.kind != ''EgressPolicy'')'
                 maxItems: 16
                 type: array
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
-                x-kubernetes-validations:
-                - message: egressPolicyRefs requires non-empty names
-                  rule: self.all(ref, has(ref.name) && ref.name != '')
               harnessRef:
                 description: |-
                   HarnessRef selects the platform-managed runtime configuration that executes
-                  the behavior.
+                  the behavior. It is immutable: an existing Session can only be upgraded to
+                  a revision that runs on the Harness its conversation was written under.
                 properties:
                   name:
                     default: ""
                     description: |-
-                      Name of the referent.
+                      name of the referent.
                       This field is effectively required, but due to backwards compatibility is
                       allowed to be empty. Instances of this type with an empty value here are
                       almost certainly wrong.
@@ -102,6 +114,8 @@ spec:
                 x-kubernetes-validations:
                 - message: harnessRef.name must not be empty
                   rule: has(self.name) && self.name != ''
+                - message: harnessRef is immutable
+                  rule: self.name == oldSelf.name
               template:
                 description: Template selects the portable behavior this Agent exposes.
                 properties:
@@ -116,12 +130,28 @@ spec:
                         description: ModelConfig is required by managed harnesses
                           and optional for BYO harnesses.
                         properties:
+                          group:
+                            description: Group is the referenced API group. It defaults
+                              to api.kagent.dev.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                            type: string
+                          kind:
+                            description: Kind is the referenced kind. It defaults
+                              to ModelConfig.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                            type: string
                           name:
+                            description: Name is the referenced model's name.
                             maxLength: 253
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                             type: string
                           namespace:
+                            description: Namespace is the referenced model's namespace.
+                              Empty means the owner's namespace.
                             maxLength: 63
                             pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                             type: string
@@ -129,8 +159,10 @@ spec:
                         - name
                         type: object
                         x-kubernetes-validations:
-                        - message: name must not be empty
-                          rule: has(self.name) && self.name != ''
+                        - message: a group other than api.kagent.dev requires its
+                            own kind
+                          rule: '!has(self.group) || self.group == ''api.kagent.dev''
+                            || (has(self.kind) && self.kind != ''ModelConfig'')'
                       outputSchema:
                         description: |-
                           OutputSchema constrains successful terminal output when this template is
@@ -399,47 +431,50 @@ spec:
                                     Tools is omitted or empty.
                                   type: boolean
                                 server:
-                                  description: TypedObjectReference contains enough
-                                    information to let you locate the typed referenced
-                                    object
+                                  description: Server is the MCP server that provides
+                                    the tools.
                                   properties:
                                     apiGroup:
                                       description: |-
-                                        APIGroup is the group for the resource being referenced.
-                                        If APIGroup is not specified, the specified Kind must be in the core API group.
-                                        For any other third-party types, APIGroup is required.
+                                        APIGroup is not supported.
+
+                                        Deprecated: use Group.
+                                      type: string
+                                    group:
+                                      description: Group is the referenced API group.
+                                        It defaults to api.kagent.dev.
+                                      maxLength: 253
+                                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                                       type: string
                                     kind:
-                                      description: Kind is the type of resource being
-                                        referenced
+                                      default: RemoteMCPServer
+                                      description: Kind is the referenced kind. It
+                                        defaults to RemoteMCPServer.
+                                      maxLength: 63
+                                      minLength: 1
+                                      pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
                                       type: string
                                     name:
-                                      description: Name is the name of resource being
-                                        referenced
+                                      description: Name is the referenced server's
+                                        name.
+                                      maxLength: 253
+                                      minLength: 1
                                       type: string
                                     namespace:
-                                      description: |-
-                                        Namespace is the namespace of resource being referenced
-                                        Note that when a namespace is specified, a gateway.networking.k8s.io/ReferenceGrant object is required in the referent namespace to allow that namespace's owner to accept the reference. See the ReferenceGrant documentation for details.
-                                        (Alpha) This field requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
+                                      description: Namespace is the referenced server's
+                                        namespace. Empty means the owner's namespace.
+                                      maxLength: 63
                                       type: string
                                   required:
-                                  - kind
                                   - name
                                   type: object
                                   x-kubernetes-validations:
-                                  - message: kind must be RemoteMCPServer
-                                    rule: self.kind == 'RemoteMCPServer'
-                                  - message: apiGroup must be omitted
+                                  - message: use group instead of apiGroup
                                     rule: '!has(self.apiGroup)'
-                                  - fieldPath: .name
-                                    message: name must contain between 1 and 253 characters
-                                    rule: size(self.name) > 0 && size(self.name) <=
-                                      253
-                                  - fieldPath: .namespace
-                                    message: namespace must contain at most 63 characters
-                                    rule: '!has(self.namespace) || size(self.namespace)
-                                      <= 63'
+                                  - message: a group other than api.kagent.dev requires
+                                      its own kind
+                                    rule: '!has(self.group) || self.group == ''api.kagent.dev''
+                                      || (has(self.kind) && self.kind != ''RemoteMCPServer'')'
                                 tools:
                                   description: |-
                                     Tools optionally limits which server tools are exposed. An omitted or empty
@@ -463,6 +498,17 @@ spec:
                                     route work to this binding.
                                   minLength: 1
                                   type: string
+                                mode:
+                                  description: |-
+                                    Mode selects how the parent runs the subagent. Omitting it selects Handoff.
+                                    AsTool returns each call's result to the parent from a fresh in-memory ADK
+                                    session in the same Actor. An MCP request for URL elicitation fails the
+                                    call. The Go ADK implements this mode. BYO images
+                                    must implement the binding themselves.
+                                  enum:
+                                  - Handoff
+                                  - AsTool
+                                  type: string
                                 name:
                                   minLength: 1
                                   type: string
@@ -473,7 +519,7 @@ spec:
                                     name:
                                       default: ""
                                       description: |-
-                                        Name of the referent.
+                                        name of the referent.
                                         This field is effectively required, but due to backwards compatibility is
                                         allowed to be empty. Instances of this type with an empty value here are
                                         almost certainly wrong.
@@ -518,7 +564,7 @@ spec:
                       name:
                         default: ""
                         description: |-
-                          Name of the referent.
+                          name of the referent.
                           This field is effectively required, but due to backwards compatibility is
                           allowed to be empty. Instances of this type with an empty value here are
                           almost certainly wrong.
@@ -533,6 +579,110 @@ spec:
                 x-kubernetes-validations:
                 - message: exactly one of the fields in [inline ref] must be set
                   rule: (has(self.inline)?1:0)+(has(self.ref)?1:0) == 1
+              workspace:
+                description: |-
+                  Workspace selects the initial repository captured during preparation.
+                  Omit it to start with an empty workspace.
+                properties:
+                  repositories:
+                    description: |-
+                      Repositories selects the Git repositories to check out during preparation.
+                      Currently, at most one repository is supported. It is checked out directly
+                      into /data/workspace. An empty list leaves the workspace empty.
+                    items:
+                      description: |-
+                        GitWorkspaceSource prepares one repository. New instances reuse the prepared
+                        commit; resumes and forks preserve their saved files without fetching again.
+                      properties:
+                        credentialProvider:
+                          description: |-
+                            CredentialProvider selects a credential of an external credential provider
+                            that returns the complete Git HTTPS Authorization value. The provider
+                            must be registered with the egress gateway. Only golden preparation receives this grant.
+                          properties:
+                            name:
+                              description: |-
+                                Name is the provider's name as registered with the egress gateway, a
+                                lowercase DNS name. k8s.io and kagent.dev names are reserved.
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$
+                              type: string
+                              x-kubernetes-validations:
+                              - message: this credential provider name is reserved
+                                rule: self != 'k8s.io' && self != 'kagent.dev' &&
+                                  !self.endsWith('.kagent.dev')
+                            path:
+                              description: |-
+                                Path identifies the credential within the provider, as one or more
+                                segments separated by "/". The provider defines its meaning. The
+                                namespace of the resource naming the provider always precedes it and
+                                cannot be overridden.
+                              maxLength: 512
+                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$
+                              type: string
+                          required:
+                          - name
+                          - path
+                          type: object
+                        credentialRef:
+                          description: |-
+                            CredentialRef selects a same-namespace Secret key containing the complete
+                            Git HTTPS Authorization value. Only golden preparation receives this grant.
+                          properties:
+                            key:
+                              description: key is the key of the secret to select
+                                from.  Must be a valid secret key.
+                              type: string
+                            name:
+                              default: ""
+                              description: |-
+                                name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            optional:
+                              description: optional specifies whether the Secret or
+                                its key must be defined
+                              type: boolean
+                          required:
+                          - key
+                          type: object
+                          x-kubernetes-map-type: atomic
+                          x-kubernetes-validations:
+                          - message: credentialRef requires a Secret name and key
+                              and cannot be optional
+                            rule: has(self.name) && self.name != '' && self.key !=
+                              '' && (!has(self.optional) || !self.optional)
+                        ref:
+                          description: |-
+                            Ref selects a full commit SHA (recommended), branch, or tag.
+                            Branches and tags are resolved during preparation; moving them does not
+                            update the prepared workspace automatically. Use a SHA for reproducibility.
+                          maxLength: 256
+                          minLength: 1
+                          pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]*$
+                          type: string
+                        url:
+                          description: URL is an HTTPS repository URL without embedded
+                            credentials or a query.
+                          maxLength: 2048
+                          pattern: ^https://[^[:space:]@?#]+$
+                          type: string
+                      required:
+                      - ref
+                      - url
+                      type: object
+                      x-kubernetes-validations:
+                      - message: at most one of the fields in [credentialRef credentialProvider]
+                          may be set
+                        rule: (has(self.credentialRef)?1:0)+(has(self.credentialProvider)?1:0)
+                          <= 1
+                    maxItems: 1
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
             required:
             - harnessRef
             - template
@@ -544,8 +694,8 @@ spec:
                 description: |-
                   Conditions report runtime readiness and independent egress grant admission.
                   EgressPoliciesApplied is False for EgressPolicyNotFound, InvalidEgressPolicy,
-                  or EgressGrantConflict; Applied means all grants are admitted. Grant issues
-                  do not affect Ready.
+                  InvalidKind, or EgressGrantConflict; Applied means all grants are admitted.
+                  Grant issues do not affect Ready.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -557,6 +707,7 @@ spec:
                       format: date-time
                       type: string
                     message:
+                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -595,7 +746,6 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
-                  - message
                   - reason
                   - status
                   - type
@@ -692,12 +842,27 @@ spec:
                 description: ModelConfig is required by managed harnesses and optional
                   for BYO harnesses.
                 properties:
+                  group:
+                    description: Group is the referenced API group. It defaults to
+                      api.kagent.dev.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                  kind:
+                    description: Kind is the referenced kind. It defaults to ModelConfig.
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                    type: string
                   name:
+                    description: Name is the referenced model's name.
                     maxLength: 253
                     minLength: 1
                     pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                     type: string
                   namespace:
+                    description: Namespace is the referenced model's namespace. Empty
+                      means the owner's namespace.
                     maxLength: 63
                     pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                     type: string
@@ -705,8 +870,9 @@ spec:
                 - name
                 type: object
                 x-kubernetes-validations:
-                - message: name must not be empty
-                  rule: has(self.name) && self.name != ''
+                - message: a group other than api.kagent.dev requires its own kind
+                  rule: '!has(self.group) || self.group == ''api.kagent.dev'' || (has(self.kind)
+                    && self.kind != ''ModelConfig'')'
               outputSchema:
                 description: |-
                   OutputSchema constrains successful terminal output when this template is
@@ -971,43 +1137,49 @@ spec:
                             Tools is omitted or empty.
                           type: boolean
                         server:
-                          description: TypedObjectReference contains enough information
-                            to let you locate the typed referenced object
+                          description: Server is the MCP server that provides the
+                            tools.
                           properties:
                             apiGroup:
                               description: |-
-                                APIGroup is the group for the resource being referenced.
-                                If APIGroup is not specified, the specified Kind must be in the core API group.
-                                For any other third-party types, APIGroup is required.
+                                APIGroup is not supported.
+
+                                Deprecated: use Group.
+                              type: string
+                            group:
+                              description: Group is the referenced API group. It defaults
+                                to api.kagent.dev.
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                               type: string
                             kind:
-                              description: Kind is the type of resource being referenced
+                              default: RemoteMCPServer
+                              description: Kind is the referenced kind. It defaults
+                                to RemoteMCPServer.
+                              maxLength: 63
+                              minLength: 1
+                              pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
                               type: string
                             name:
-                              description: Name is the name of resource being referenced
+                              description: Name is the referenced server's name.
+                              maxLength: 253
+                              minLength: 1
                               type: string
                             namespace:
-                              description: |-
-                                Namespace is the namespace of resource being referenced
-                                Note that when a namespace is specified, a gateway.networking.k8s.io/ReferenceGrant object is required in the referent namespace to allow that namespace's owner to accept the reference. See the ReferenceGrant documentation for details.
-                                (Alpha) This field requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
+                              description: Namespace is the referenced server's namespace.
+                                Empty means the owner's namespace.
+                              maxLength: 63
                               type: string
                           required:
-                          - kind
                           - name
                           type: object
                           x-kubernetes-validations:
-                          - message: kind must be RemoteMCPServer
-                            rule: self.kind == 'RemoteMCPServer'
-                          - message: apiGroup must be omitted
+                          - message: use group instead of apiGroup
                             rule: '!has(self.apiGroup)'
-                          - fieldPath: .name
-                            message: name must contain between 1 and 253 characters
-                            rule: size(self.name) > 0 && size(self.name) <= 253
-                          - fieldPath: .namespace
-                            message: namespace must contain at most 63 characters
-                            rule: '!has(self.namespace) || size(self.namespace) <=
-                              63'
+                          - message: a group other than api.kagent.dev requires its
+                              own kind
+                            rule: '!has(self.group) || self.group == ''api.kagent.dev''
+                              || (has(self.kind) && self.kind != ''RemoteMCPServer'')'
                         tools:
                           description: |-
                             Tools optionally limits which server tools are exposed. An omitted or empty
@@ -1031,6 +1203,17 @@ spec:
                             work to this binding.
                           minLength: 1
                           type: string
+                        mode:
+                          description: |-
+                            Mode selects how the parent runs the subagent. Omitting it selects Handoff.
+                            AsTool returns each call's result to the parent from a fresh in-memory ADK
+                            session in the same Actor. An MCP request for URL elicitation fails the
+                            call. The Go ADK implements this mode. BYO images
+                            must implement the binding themselves.
+                          enum:
+                          - Handoff
+                          - AsTool
+                          type: string
                         name:
                           minLength: 1
                           type: string
@@ -1041,7 +1224,7 @@ spec:
                             name:
                               default: ""
                               description: |-
-                                Name of the referent.
+                                name of the referent.
                                 This field is effectively required, but due to backwards compatibility is
                                 allowed to be empty. Instances of this type with an empty value here are
                                 almost certainly wrong.
@@ -1139,8 +1322,9 @@ spec:
                   properties:
                     authentication:
                       description: |-
-                        Authentication replaces a placeholder header at the gateway. Requests
-                        must send the header; its credential value is never supplied to the runtime.
+                        Authentication is a single rule.
+
+                        Deprecated: use Rules. Authentication is mutually exclusive with Rules.
                       properties:
                         actorJwt:
                           description: ActorJWT authenticates as the executing Actor.
@@ -1173,6 +1357,36 @@ spec:
                           required:
                           - audiences
                           type: object
+                        credentialProvider:
+                          description: |-
+                            CredentialProvider selects a credential served by an external credential
+                            provider registered with the egress gateway. Kagent does not check that the
+                            provider or the credential exists.
+                          properties:
+                            name:
+                              description: |-
+                                Name is the provider's name as registered with the egress gateway, a
+                                lowercase DNS name. k8s.io and kagent.dev names are reserved.
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$
+                              type: string
+                              x-kubernetes-validations:
+                              - message: this credential provider name is reserved
+                                rule: self != 'k8s.io' && self != 'kagent.dev' &&
+                                  !self.endsWith('.kagent.dev')
+                            path:
+                              description: |-
+                                Path identifies the credential within the provider, as one or more
+                                segments separated by "/". The provider defines its meaning. The
+                                namespace of the resource naming the provider always precedes it and
+                                cannot be overridden.
+                              maxLength: 512
+                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$
+                              type: string
+                          required:
+                          - name
+                          - path
+                          type: object
                         header:
                           description: |-
                             Header is the request header carrying the credential, for example
@@ -1198,21 +1412,21 @@ spec:
                             EgressPolicy's namespace.
                           properties:
                             key:
-                              description: The key of the secret to select from.  Must
-                                be a valid secret key.
+                              description: key is the key of the secret to select
+                                from.  Must be a valid secret key.
                               type: string
                             name:
                               default: ""
                               description: |-
-                                Name of the referent.
+                                name of the referent.
                                 This field is effectively required, but due to backwards compatibility is
                                 allowed to be empty. Instances of this type with an empty value here are
                                 almost certainly wrong.
                                 More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
                               type: string
                             optional:
-                              description: Specify whether the Secret or its key must
-                                be defined
+                              description: optional specifies whether the Secret or
+                                its key must be defined
                               type: boolean
                           required:
                           - key
@@ -1224,13 +1438,144 @@ spec:
                               ''
                           - message: egress credentials cannot be optional
                             rule: '!has(self.optional) || !self.optional'
+                        tokenExchange:
+                          description: |-
+                            TokenExchange authenticates with a token the gateway obtains by exchanging
+                            the executing Actor's JWT at a token endpoint.
+                          properties:
+                            additionalParameters:
+                              description: |-
+                                AdditionalParameters are extra form parameters the endpoint defines.
+                                Names may repeat. They are stored in plain text and must not hold secrets.
+                              items:
+                                description: TokenExchangeParameter is one form parameter
+                                  of a token exchange request.
+                                properties:
+                                  name:
+                                    description: |-
+                                      Name is the parameter name. The RFC 8693 parameters that TokenExchange
+                                      sets through its own fields are reserved.
+                                    maxLength: 128
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: this RFC 8693 parameter is set by its
+                                        own tokenExchange field
+                                      rule: '!(self in [''grant_type'', ''subject_token'',
+                                        ''subject_token_type'', ''actor_token'', ''actor_token_type'',
+                                        ''resource'', ''audience'', ''scope'', ''requested_token_type''])'
+                                  value:
+                                    description: Value is the parameter value.
+                                    maxLength: 2048
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - name
+                                - value
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            audiences:
+                              description: |-
+                                Audiences names the target services of the exchanged token. Each is sent
+                                as a separate audience parameter.
+                              items:
+                                maxLength: 512
+                                minLength: 1
+                                type: string
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: set
+                            requestedTokenType:
+                              description: |-
+                                RequestedTokenType is the requested_token_type parameter, for example
+                                urn:ietf:params:oauth:token-type:access_token. Omitted when unset.
+                              maxLength: 512
+                              minLength: 1
+                              type: string
+                            resources:
+                              description: |-
+                                Resources names the target resources of the exchanged token as absolute
+                                URIs without a fragment. Each is sent as a separate resource parameter.
+                              items:
+                                maxLength: 2048
+                                pattern: ^[A-Za-z][A-Za-z0-9+.-]*:[^#\x00-\x20\x7f]+$
+                                type: string
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: set
+                              x-kubernetes-validations:
+                              - message: resources must be valid absolute URIs
+                                rule: self.all(resource, isURL(resource))
+                            scopes:
+                              description: Scopes are sent space-joined as the scope
+                                parameter.
+                              items:
+                                maxLength: 256
+                                pattern: ^[\x21\x23-\x5b\x5d-\x7e]+$
+                                type: string
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: set
+                            subjectActorJwt:
+                              description: |-
+                                SubjectActorJWT configures the Actor JWT sent as the subject_token. Its
+                                audiences identify the token endpoint and are independent of Audiences.
+                                Some endpoints end the exchanged token when this JWT expires.
+                              properties:
+                                audiences:
+                                  description: |-
+                                    Audiences names the services permitted to accept this token. The runtime
+                                    control-plane audience is reserved and cannot be exported downstream.
+                                  items:
+                                    maxLength: 512
+                                    minLength: 1
+                                    type: string
+                                  maxItems: 16
+                                  minItems: 1
+                                  type: array
+                                  x-kubernetes-list-type: set
+                                  x-kubernetes-validations:
+                                  - message: the runtime control-plane audience is
+                                      reserved
+                                    rule: '!self.exists(a, a == ''kagent-runtime'')'
+                                expirationSeconds:
+                                  default: 900
+                                  description: |-
+                                    ExpirationSeconds requests a token lifetime. Substrate refreshes tokens at
+                                    the gateway independently of the invocation caller's token lifetime.
+                                  format: int64
+                                  maximum: 3600
+                                  minimum: 300
+                                  type: integer
+                              required:
+                              - audiences
+                              type: object
+                            tokenUrl:
+                              description: |-
+                                TokenURL is the HTTPS token endpoint, with a lowercase DNS hostname and
+                                no userinfo, query, or fragment. The gateway calls it directly, so it
+                                needs no egress destination of its own.
+                              maxLength: 2048
+                              pattern: ^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^?#\x00-\x20\x7f]*)?$
+                              type: string
+                              x-kubernetes-validations:
+                              - message: tokenUrl must be a valid URL whose hostname
+                                  has at most 253 characters
+                                rule: isURL(self) && url(self).getHostname().size()
+                                  <= 253
+                          required:
+                          - subjectActorJwt
+                          - tokenUrl
+                          type: object
                       required:
                       - header
                       type: object
                       x-kubernetes-validations:
-                      - message: exactly one of the fields in [secretKeyRef actorJwt]
-                          must be set
-                        rule: (has(self.secretKeyRef)?1:0)+(has(self.actorJwt)?1:0)
+                      - message: exactly one of the fields in [secretKeyRef actorJwt
+                          credentialProvider tokenExchange] must be set
+                        rule: (has(self.secretKeyRef)?1:0)+(has(self.actorJwt)?1:0)+(has(self.credentialProvider)?1:0)+(has(self.tokenExchange)?1:0)
                           == 1
                     origin:
                       description: |-
@@ -1239,12 +1584,285 @@ spec:
                       maxLength: 270
                       pattern: ^https?://(\*\.([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+|([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*)[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$
                       type: string
+                    rules:
+                      description: |-
+                        Rules inject credentials at the gateway. Each rule applies to every
+                        request to the origin and replaces one placeholder header that the request
+                        must send; credential values are never supplied to the runtime. Header
+                        names must be unique, ignoring case.
+                      items:
+                        description: |-
+                          EgressRule replaces one request header with a prefix and credential on every
+                          request to the destination's origin.
+                        properties:
+                          actorJwt:
+                            description: ActorJWT authenticates as the executing Actor.
+                              The gateway mints and injects the token.
+                            properties:
+                              audiences:
+                                description: |-
+                                  Audiences names the services permitted to accept this token. The runtime
+                                  control-plane audience is reserved and cannot be exported downstream.
+                                items:
+                                  maxLength: 512
+                                  minLength: 1
+                                  type: string
+                                maxItems: 16
+                                minItems: 1
+                                type: array
+                                x-kubernetes-list-type: set
+                                x-kubernetes-validations:
+                                - message: the runtime control-plane audience is reserved
+                                  rule: '!self.exists(a, a == ''kagent-runtime'')'
+                              expirationSeconds:
+                                default: 900
+                                description: |-
+                                  ExpirationSeconds requests a token lifetime. Substrate refreshes tokens at
+                                  the gateway independently of the invocation caller's token lifetime.
+                                format: int64
+                                maximum: 3600
+                                minimum: 300
+                                type: integer
+                            required:
+                            - audiences
+                            type: object
+                          credentialProvider:
+                            description: |-
+                              CredentialProvider selects a credential served by an external credential
+                              provider registered with the egress gateway. Kagent does not check that the
+                              provider or the credential exists.
+                            properties:
+                              name:
+                                description: |-
+                                  Name is the provider's name as registered with the egress gateway, a
+                                  lowercase DNS name. k8s.io and kagent.dev names are reserved.
+                                maxLength: 253
+                                pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$
+                                type: string
+                                x-kubernetes-validations:
+                                - message: this credential provider name is reserved
+                                  rule: self != 'k8s.io' && self != 'kagent.dev' &&
+                                    !self.endsWith('.kagent.dev')
+                              path:
+                                description: |-
+                                  Path identifies the credential within the provider, as one or more
+                                  segments separated by "/". The provider defines its meaning. The
+                                  namespace of the resource naming the provider always precedes it and
+                                  cannot be overridden.
+                                maxLength: 512
+                                pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$
+                                type: string
+                            required:
+                            - name
+                            - path
+                            type: object
+                          header:
+                            description: |-
+                              Header is the request header carrying the credential, for example
+                              Authorization or X-API-Key.
+                            maxLength: 256
+                            pattern: ^[!#$%&'*+.^_|~0-9A-Za-z-]+$
+                            type: string
+                            x-kubernetes-validations:
+                            - message: this header cannot carry an egress credential
+                              rule: '!(self.lowerAscii() in [''host'', ''connection'',
+                                ''content-length'', ''transfer-encoding'', ''te'',
+                                ''trailer'', ''upgrade'', ''keep-alive'', ''proxy-authorization'',
+                                ''proxy-authenticate'', ''cookie''])'
+                          prefix:
+                            description: |-
+                              Prefix is prepended verbatim to the credential value, for example "Bearer ".
+                              Include any separating space. Omitted or empty means no prefix.
+                            maxLength: 256
+                            pattern: ^[^\x00-\x08\x0a-\x1f\x7f]*$
+                            type: string
+                          secretKeyRef:
+                            description: SecretKeyRef selects a required key in the
+                              EgressPolicy's namespace.
+                            properties:
+                              key:
+                                description: key is the key of the secret to select
+                                  from.  Must be a valid secret key.
+                                type: string
+                              name:
+                                default: ""
+                                description: |-
+                                  name of the referent.
+                                  This field is effectively required, but due to backwards compatibility is
+                                  allowed to be empty. Instances of this type with an empty value here are
+                                  almost certainly wrong.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                type: string
+                              optional:
+                                description: optional specifies whether the Secret
+                                  or its key must be defined
+                                type: boolean
+                            required:
+                            - key
+                            type: object
+                            x-kubernetes-map-type: atomic
+                            x-kubernetes-validations:
+                            - message: secretKeyRef requires a name and key
+                              rule: has(self.name) && self.name != '' && self.key
+                                != ''
+                            - message: egress credentials cannot be optional
+                              rule: '!has(self.optional) || !self.optional'
+                          tokenExchange:
+                            description: |-
+                              TokenExchange authenticates with a token the gateway obtains by exchanging
+                              the executing Actor's JWT at a token endpoint.
+                            properties:
+                              additionalParameters:
+                                description: |-
+                                  AdditionalParameters are extra form parameters the endpoint defines.
+                                  Names may repeat. They are stored in plain text and must not hold secrets.
+                                items:
+                                  description: TokenExchangeParameter is one form
+                                    parameter of a token exchange request.
+                                  properties:
+                                    name:
+                                      description: |-
+                                        Name is the parameter name. The RFC 8693 parameters that TokenExchange
+                                        sets through its own fields are reserved.
+                                      maxLength: 128
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: this RFC 8693 parameter is set by
+                                          its own tokenExchange field
+                                        rule: '!(self in [''grant_type'', ''subject_token'',
+                                          ''subject_token_type'', ''actor_token'',
+                                          ''actor_token_type'', ''resource'', ''audience'',
+                                          ''scope'', ''requested_token_type''])'
+                                    value:
+                                      description: Value is the parameter value.
+                                      maxLength: 2048
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - name
+                                  - value
+                                  type: object
+                                maxItems: 16
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              audiences:
+                                description: |-
+                                  Audiences names the target services of the exchanged token. Each is sent
+                                  as a separate audience parameter.
+                                items:
+                                  maxLength: 512
+                                  minLength: 1
+                                  type: string
+                                maxItems: 16
+                                type: array
+                                x-kubernetes-list-type: set
+                              requestedTokenType:
+                                description: |-
+                                  RequestedTokenType is the requested_token_type parameter, for example
+                                  urn:ietf:params:oauth:token-type:access_token. Omitted when unset.
+                                maxLength: 512
+                                minLength: 1
+                                type: string
+                              resources:
+                                description: |-
+                                  Resources names the target resources of the exchanged token as absolute
+                                  URIs without a fragment. Each is sent as a separate resource parameter.
+                                items:
+                                  maxLength: 2048
+                                  pattern: ^[A-Za-z][A-Za-z0-9+.-]*:[^#\x00-\x20\x7f]+$
+                                  type: string
+                                maxItems: 16
+                                type: array
+                                x-kubernetes-list-type: set
+                                x-kubernetes-validations:
+                                - message: resources must be valid absolute URIs
+                                  rule: self.all(resource, isURL(resource))
+                              scopes:
+                                description: Scopes are sent space-joined as the scope
+                                  parameter.
+                                items:
+                                  maxLength: 256
+                                  pattern: ^[\x21\x23-\x5b\x5d-\x7e]+$
+                                  type: string
+                                maxItems: 16
+                                type: array
+                                x-kubernetes-list-type: set
+                              subjectActorJwt:
+                                description: |-
+                                  SubjectActorJWT configures the Actor JWT sent as the subject_token. Its
+                                  audiences identify the token endpoint and are independent of Audiences.
+                                  Some endpoints end the exchanged token when this JWT expires.
+                                properties:
+                                  audiences:
+                                    description: |-
+                                      Audiences names the services permitted to accept this token. The runtime
+                                      control-plane audience is reserved and cannot be exported downstream.
+                                    items:
+                                      maxLength: 512
+                                      minLength: 1
+                                      type: string
+                                    maxItems: 16
+                                    minItems: 1
+                                    type: array
+                                    x-kubernetes-list-type: set
+                                    x-kubernetes-validations:
+                                    - message: the runtime control-plane audience
+                                        is reserved
+                                      rule: '!self.exists(a, a == ''kagent-runtime'')'
+                                  expirationSeconds:
+                                    default: 900
+                                    description: |-
+                                      ExpirationSeconds requests a token lifetime. Substrate refreshes tokens at
+                                      the gateway independently of the invocation caller's token lifetime.
+                                    format: int64
+                                    maximum: 3600
+                                    minimum: 300
+                                    type: integer
+                                required:
+                                - audiences
+                                type: object
+                              tokenUrl:
+                                description: |-
+                                  TokenURL is the HTTPS token endpoint, with a lowercase DNS hostname and
+                                  no userinfo, query, or fragment. The gateway calls it directly, so it
+                                  needs no egress destination of its own.
+                                maxLength: 2048
+                                pattern: ^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^?#\x00-\x20\x7f]*)?$
+                                type: string
+                                x-kubernetes-validations:
+                                - message: tokenUrl must be a valid URL whose hostname
+                                    has at most 253 characters
+                                  rule: isURL(self) && url(self).getHostname().size()
+                                    <= 253
+                            required:
+                            - subjectActorJwt
+                            - tokenUrl
+                            type: object
+                        required:
+                        - header
+                        type: object
+                        x-kubernetes-validations:
+                        - message: exactly one of the fields in [secretKeyRef actorJwt
+                            credentialProvider tokenExchange] must be set
+                          rule: (has(self.secretKeyRef)?1:0)+(has(self.actorJwt)?1:0)+(has(self.credentialProvider)?1:0)+(has(self.tokenExchange)?1:0)
+                            == 1
+                      maxItems: 16
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                      x-kubernetes-validations:
+                      - message: rule headers must be unique (case-insensitive)
+                        rule: self.all(a, self.exists_one(b, b.header.lowerAscii()
+                          == a.header.lowerAscii()))
                   required:
                   - origin
                   type: object
                   x-kubernetes-validations:
-                  - message: authentication requires an exact HTTP(S) origin
-                    rule: '!has(self.authentication) || !self.origin.contains(''*'')'
+                  - message: rules require an exact HTTP(S) origin
+                    rule: (!has(self.authentication) && !has(self.rules)) || !self.origin.contains('*')
+                  - message: set rules or the deprecated authentication, not both
+                    rule: '!(has(self.authentication) && has(self.rules))'
                 maxItems: 64
                 minItems: 1
                 type: array
@@ -1306,8 +1924,14 @@ spec:
           metadata:
             type: object
           spec:
-            description: HarnessSpec defines a reusable runtime and its infrastructure
-              policy.
+            description: |-
+              HarnessSpec defines a reusable runtime and its infrastructure policy.
+
+              Workload fields that only some adapters support are enforced here, one rule
+              per adapter constraint, each written as "if adapter, then workload constraint".
+
+              The adapter is immutable. Each adapter keeps a conversation in its own format,
+              so a Session written under one cannot continue under another.
             properties:
               byo:
                 description: BYOHarness selects an image that implements kagent's
@@ -1377,12 +2001,28 @@ spec:
                               ModelConfigRef references the ModelConfig (defaulting to the Harness namespace) that
                               writes the summaries. Omitted uses the agent's own model.
                             properties:
+                              group:
+                                description: Group is the referenced API group. It
+                                  defaults to api.kagent.dev.
+                                maxLength: 253
+                                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                                type: string
+                              kind:
+                                description: Kind is the referenced kind. It defaults
+                                  to ModelConfig.
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                                type: string
                               name:
+                                description: Name is the referenced model's name.
                                 maxLength: 253
                                 minLength: 1
                                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                                 type: string
                               namespace:
+                                description: Namespace is the referenced model's namespace.
+                                  Empty means the owner's namespace.
                                 maxLength: 63
                                 pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                                 type: string
@@ -1390,8 +2030,10 @@ spec:
                             - name
                             type: object
                             x-kubernetes-validations:
-                            - message: name must not be empty
-                              rule: has(self.name) && self.name != ''
+                            - message: a group other than api.kagent.dev requires
+                                its own kind
+                              rule: '!has(self.group) || self.group == ''api.kagent.dev''
+                                || (has(self.kind) && self.kind != ''ModelConfig'')'
                           promptTemplate:
                             description: |-
                               PromptTemplate replaces the runtime's default summarization prompt. It
@@ -1427,18 +2069,39 @@ spec:
                         description: ModelConfigRef references the embedding ModelConfig
                           (defaulting to the Harness namespace).
                         properties:
+                          group:
+                            description: Group is the referenced API group. It defaults
+                              to api.kagent.dev.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                            type: string
+                          kind:
+                            description: Kind is the referenced kind. It defaults
+                              to ModelConfig.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                            type: string
                           name:
+                            description: Name is the referenced model's name.
                             maxLength: 253
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                             type: string
                           namespace:
+                            description: Namespace is the referenced model's namespace.
+                              Empty means the owner's namespace.
                             maxLength: 63
                             pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                             type: string
                         required:
                         - name
                         type: object
+                        x-kubernetes-validations:
+                        - message: a group other than api.kagent.dev requires its
+                            own kind
+                          rule: '!has(self.group) || self.group == ''api.kagent.dev''
+                            || (has(self.kind) && self.kind != ''ModelConfig'')'
                       ttlDays:
                         description: TTLDays controls how many days a stored memory
                           entry remains valid.
@@ -1447,9 +2110,88 @@ spec:
                     required:
                     - modelConfigRef
                     type: object
+                type: object
+              resources:
+                description: |-
+                  Resources overrides the controller's runtimeDefaults CPU and memory limits
+                  for runtimes started from this Harness.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: CPU limits the CPU of each runtime. Omitted uses
+                      runtimeDefaults.cpu.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
                     x-kubernetes-validations:
-                    - message: modelConfigRef name must not be empty
-                      rule: self.modelConfigRef.name.size() > 0
+                    - message: cpu must be positive
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      Memory limits the memory of each runtime. Omitted uses
+                      runtimeDefaults.memory.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: memory must be positive
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                type: object
+              securityContext:
+                description: SecurityContext sets the security options of actors started
+                  from this Harness.
+                properties:
+                  capabilities:
+                    description: |-
+                      Capabilities adds and drops Linux capabilities relative to the actor's
+                      default set. Drop applies first, so dropping ALL and adding names gives
+                      exactly those names.
+
+                      What the runtime's process holds depends on the user its image runs as.
+                      A process that runs as root, as a BYO image or a workload image
+                      override may, holds the resulting capabilities itself. The built-in
+                      runtimes do not run as root, so their process holds none of them: the
+                      capabilities bound what a setuid-root program it starts can gain, such
+                      as newuidmap for a rootless container engine. The non-root behaviour was
+                      verified on the gVisor sandbox class only.
+                    properties:
+                      add:
+                        description: |-
+                          Add lists capabilities granted on top of the actor's default set. Only
+                          the names Substrate lets a container add are accepted.
+                        items:
+                          description: Capability represent POSIX capabilities type
+                          enum:
+                          - AUDIT_WRITE
+                          - CHOWN
+                          - DAC_OVERRIDE
+                          - FOWNER
+                          - FSETID
+                          - KILL
+                          - NET_BIND_SERVICE
+                          - SETFCAP
+                          - SETGID
+                          - SETPCAP
+                          - SETUID
+                          - SYS_CHROOT
+                          type: string
+                        maxItems: 64
+                        type: array
+                        x-kubernetes-list-type: set
+                      drop:
+                        description: |-
+                          Drop lists capabilities removed from the actor's default set, named
+                          without the CAP_ prefix. ALL removes the whole set.
+                        items:
+                          description: Capability represent POSIX capabilities type
+                          type: string
+                        maxItems: 64
+                        type: array
+                        x-kubernetes-list-type: set
+                    type: object
                 type: object
               substrate:
                 description: RuntimeSubstratePolicy contains the Substrate policy
@@ -1467,47 +2209,54 @@ spec:
                     - location
                     type: object
                   workerPoolRef:
-                    description: WorkerPoolRef references a WorkerPool in the resource's
-                      namespace.
+                    description: |-
+                      WorkerPoolRef references a WorkerPool. An omitted namespace means the
+                      resource's namespace.
                     properties:
                       name:
-                        default: ""
-                        description: |-
-                          Name of the referent.
-                          This field is effectively required, but due to backwards compatibility is
-                          allowed to be empty. Instances of this type with an empty value here are
-                          almost certainly wrong.
-                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                         type: string
+                      namespace:
+                        maxLength: 63
+                        pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - name
                     type: object
                     x-kubernetes-map-type: atomic
                 required:
                 - snapshotPolicy
                 - workerPoolRef
                 type: object
-                x-kubernetes-validations:
-                - message: workerPoolRef name must not be empty
-                  rule: self.workerPoolRef.name.size() > 0
               workload:
                 description: Workload overrides the built-in runtime image and its
                   command. BYO requires it.
                 properties:
                   args:
-                    description: Args overrides the image command arguments when set.
+                    description: |-
+                      Args overrides the image command arguments. Supported by kagent and byo
+                      harnesses; claude and codex harnesses reject it.
                     items:
                       type: string
                     maxItems: 64
+                    minItems: 1
                     type: array
                   command:
-                    description: Command overrides the image entrypoint when set.
+                    description: |-
+                      Command overrides the image entrypoint. Supported by kagent and byo
+                      harnesses and required by byo; claude and codex harnesses reject it.
                     items:
                       type: string
                     maxItems: 32
+                    minItems: 1
                     type: array
                   image:
                     description: |-
-                      Image overrides the release's built-in runtime image. BYO requires an image.
-                      When set, it must be an OCI image reference pinned by sha256 digest.
+                      Image overrides the release's built-in runtime image. Supported by all
+                      harnesses and required by byo. It must be an OCI image reference pinned
+                      by sha256 digest.
                     pattern: ^[^[:space:]@]+@sha256:[a-f0-9]{64}$
                     type: string
                 type: object
@@ -1515,11 +2264,20 @@ spec:
             - substrate
             type: object
             x-kubernetes-validations:
-            - message: BYO harnesses must specify workload.command
-              rule: '!has(self.byo) || (has(self.workload) && has(self.workload.command)
-                && size(self.workload.command) > 0)'
+            - message: the harness type (kagent, codex, claude, or byo) is immutable
+              rule: has(self.kagent) == has(oldSelf.kagent) && has(self.codex) ==
+                has(oldSelf.codex) && has(self.claude) == has(oldSelf.claude) && has(self.byo)
+                == has(oldSelf.byo)
             - message: BYO harnesses must specify workload.image
               rule: '!has(self.byo) || (has(self.workload) && has(self.workload.image))'
+            - message: BYO harnesses must specify workload.command
+              rule: '!has(self.byo) || (has(self.workload) && has(self.workload.command))'
+            - message: Claude harnesses do not support workload.command or workload.args
+              rule: '!has(self.claude) || !has(self.workload) || (!has(self.workload.command)
+                && !has(self.workload.args))'
+            - message: Codex harnesses do not support workload.command or workload.args
+              rule: '!has(self.codex) || !has(self.workload) || (!has(self.workload.command)
+                && !has(self.workload.args))'
             - message: exactly one of the fields in [kagent codex claude byo] must
                 be set
               rule: (has(self.kagent)?1:0)+(has(self.codex)?1:0)+(has(self.claude)?1:0)+(has(self.byo)?1:0)
@@ -1808,9 +2566,6 @@ spec:
                     description: API version for the Azure OpenAI API. Required unless
                       apiFormat is responses.
                     type: string
-                  azureAdToken:
-                    description: Azure AD token for authentication
-                    type: string
                   azureDeployment:
                     description: Deployment name for the Azure OpenAI API
                     type: string
@@ -1982,21 +2737,21 @@ spec:
                     properties:
                       key:
                         description: |-
-                          The key to select from the ConfigMap's Data field.
+                          key is the key to select from the ConfigMap's Data field.
                           Keys in the BinaryData field are not currently propagated to container env vars.
                         type: string
                       name:
                         default: ""
                         description: |-
-                          Name of the referent.
+                          name of the referent.
                           This field is effectively required, but due to backwards compatibility is
                           allowed to be empty. Instances of this type with an empty value here are
                           almost certainly wrong.
                           More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
                         type: string
                       optional:
-                        description: Specify whether the ConfigMap or its key must
-                          be defined
+                        description: optional specifies whether the ConfigMap or its
+                          key must be defined
                         type: boolean
                     required:
                     - key
@@ -2231,6 +2986,134 @@ spec:
                       Production deployments MUST use proper certificates.
                     type: boolean
                 type: object
+              tokenExchange:
+                description: |-
+                  TokenExchange authenticates through the provider's credential header with
+                  a token the gateway obtains by exchanging the executing Actor's JWT.
+                properties:
+                  additionalParameters:
+                    description: |-
+                      AdditionalParameters are extra form parameters the endpoint defines.
+                      Names may repeat. They are stored in plain text and must not hold secrets.
+                    items:
+                      description: TokenExchangeParameter is one form parameter of
+                        a token exchange request.
+                      properties:
+                        name:
+                          description: |-
+                            Name is the parameter name. The RFC 8693 parameters that TokenExchange
+                            sets through its own fields are reserved.
+                          maxLength: 128
+                          minLength: 1
+                          type: string
+                          x-kubernetes-validations:
+                          - message: this RFC 8693 parameter is set by its own tokenExchange
+                              field
+                            rule: '!(self in [''grant_type'', ''subject_token'', ''subject_token_type'',
+                              ''actor_token'', ''actor_token_type'', ''resource'',
+                              ''audience'', ''scope'', ''requested_token_type''])'
+                        value:
+                          description: Value is the parameter value.
+                          maxLength: 2048
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      - value
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  audiences:
+                    description: |-
+                      Audiences names the target services of the exchanged token. Each is sent
+                      as a separate audience parameter.
+                    items:
+                      maxLength: 512
+                      minLength: 1
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  requestedTokenType:
+                    description: |-
+                      RequestedTokenType is the requested_token_type parameter, for example
+                      urn:ietf:params:oauth:token-type:access_token. Omitted when unset.
+                    maxLength: 512
+                    minLength: 1
+                    type: string
+                  resources:
+                    description: |-
+                      Resources names the target resources of the exchanged token as absolute
+                      URIs without a fragment. Each is sent as a separate resource parameter.
+                    items:
+                      maxLength: 2048
+                      pattern: ^[A-Za-z][A-Za-z0-9+.-]*:[^#\x00-\x20\x7f]+$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                    x-kubernetes-validations:
+                    - message: resources must be valid absolute URIs
+                      rule: self.all(resource, isURL(resource))
+                  scopes:
+                    description: Scopes are sent space-joined as the scope parameter.
+                    items:
+                      maxLength: 256
+                      pattern: ^[\x21\x23-\x5b\x5d-\x7e]+$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  subjectActorJwt:
+                    description: |-
+                      SubjectActorJWT configures the Actor JWT sent as the subject_token. Its
+                      audiences identify the token endpoint and are independent of Audiences.
+                      Some endpoints end the exchanged token when this JWT expires.
+                    properties:
+                      audiences:
+                        description: |-
+                          Audiences names the services permitted to accept this token. The runtime
+                          control-plane audience is reserved and cannot be exported downstream.
+                        items:
+                          maxLength: 512
+                          minLength: 1
+                          type: string
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: the runtime control-plane audience is reserved
+                          rule: '!self.exists(a, a == ''kagent-runtime'')'
+                      expirationSeconds:
+                        default: 900
+                        description: |-
+                          ExpirationSeconds requests a token lifetime. Substrate refreshes tokens at
+                          the gateway independently of the invocation caller's token lifetime.
+                        format: int64
+                        maximum: 3600
+                        minimum: 300
+                        type: integer
+                    required:
+                    - audiences
+                    type: object
+                  tokenUrl:
+                    description: |-
+                      TokenURL is the HTTPS token endpoint, with a lowercase DNS hostname and
+                      no userinfo, query, or fragment. The gateway calls it directly, so it
+                      needs no egress destination of its own.
+                    maxLength: 2048
+                    pattern: ^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^?#\x00-\x20\x7f]*)?$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: tokenUrl must be a valid URL whose hostname has at
+                        most 253 characters
+                      rule: isURL(self) && url(self).getHostname().size() <= 253
+                required:
+                - subjectActorJwt
+                - tokenUrl
+                type: object
               tokenPassthrough:
                 description: |-
                   TokenPassthrough enables forwarding the bearer token from incoming A2A requests
@@ -2276,15 +3159,21 @@ spec:
               rule: '!(has(self.tokenPassthrough) && self.tokenPassthrough && (self.provider
                 == ''Gemini'' || self.provider == ''GeminiVertexAI'' || self.provider
                 == ''AnthropicVertexAI''))'
+            - message: Bedrock requires AWS credentials and does not support tokenExchange
+              rule: '!has(self.tokenExchange) || self.provider != ''Bedrock'''
+            - message: tokenExchange requires a provider with a configurable endpoint
+                and header credentials
+              rule: '!has(self.tokenExchange) || (!(self.provider in [''Ollama'',
+                ''GeminiVertexAI'', ''AnthropicVertexAI'', ''SAPAICore'']))'
             - message: Bedrock requires AWS credentials and does not support actorJwt
               rule: '!has(self.actorJwt) || self.provider != ''Bedrock'''
             - message: actorJwt requires a provider with a configurable endpoint and
                 header credentials
               rule: '!has(self.actorJwt) || (!(self.provider in [''Ollama'', ''GeminiVertexAI'',
                 ''AnthropicVertexAI'', ''SAPAICore'']))'
-            - message: at most one of the fields in [actorJwt apiKeySecret tokenPassthrough]
-                may be set
-              rule: (has(self.actorJwt)?1:0)+(has(self.apiKeySecret)?1:0)+(has(self.tokenPassthrough)?1:0)
+            - message: at most one of the fields in [actorJwt apiKeySecret tokenExchange
+                tokenPassthrough] may be set
+              rule: (has(self.actorJwt)?1:0)+(has(self.apiKeySecret)?1:0)+(has(self.tokenExchange)?1:0)+(has(self.tokenPassthrough)?1:0)
                 <= 1
           status:
             description: ModelConfigStatus defines the observed state of ModelConfig.
@@ -2301,6 +3190,7 @@ spec:
                       format: date-time
                       type: string
                     message:
+                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -2339,7 +3229,6 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
-                  - message
                   - reason
                   - status
                   - type
@@ -2436,21 +3325,21 @@ spec:
                       ModelProviderConfig's namespace. The selected value must be nonempty.
                     properties:
                       key:
-                        description: The key of the secret to select from.  Must be
-                          a valid secret key.
+                        description: key is the key of the secret to select from.  Must
+                          be a valid secret key.
                         type: string
                       name:
                         default: ""
                         description: |-
-                          Name of the referent.
+                          name of the referent.
                           This field is effectively required, but due to backwards compatibility is
                           allowed to be empty. Instances of this type with an empty value here are
                           almost certainly wrong.
                           More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
                         type: string
                       optional:
-                        description: Specify whether the Secret or its key must be
-                          defined
+                        description: optional specifies whether the Secret or its
+                          key must be defined
                         type: boolean
                     required:
                     - key
@@ -2587,21 +3476,21 @@ spec:
                           ModelProviderConfig and generated ModelConfig namespace.
                         properties:
                           key:
-                            description: The key of the secret to select from.  Must
+                            description: key is the key of the secret to select from.  Must
                               be a valid secret key.
                             type: string
                           name:
                             default: ""
                             description: |-
-                              Name of the referent.
+                              name of the referent.
                               This field is effectively required, but due to backwards compatibility is
                               allowed to be empty. Instances of this type with an empty value here are
                               almost certainly wrong.
                               More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
                             type: string
                           optional:
-                            description: Specify whether the Secret or its key must
-                              be defined
+                            description: optional specifies whether the Secret or
+                              its key must be defined
                             type: boolean
                         required:
                         - key
@@ -2666,6 +3555,7 @@ spec:
                       format: date-time
                       type: string
                     message:
+                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -2704,7 +3594,6 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
-                  - message
                   - reason
                   - status
                   - type
@@ -2981,6 +3870,135 @@ spec:
                       Production deployments MUST use proper certificates.
                     type: boolean
                 type: object
+              tokenExchange:
+                description: |-
+                  TokenExchange authenticates with Authorization: Bearer and a token the
+                  gateway obtains by exchanging the executing Actor's JWT. Tool discovery
+                  runs inside the Actor.
+                properties:
+                  additionalParameters:
+                    description: |-
+                      AdditionalParameters are extra form parameters the endpoint defines.
+                      Names may repeat. They are stored in plain text and must not hold secrets.
+                    items:
+                      description: TokenExchangeParameter is one form parameter of
+                        a token exchange request.
+                      properties:
+                        name:
+                          description: |-
+                            Name is the parameter name. The RFC 8693 parameters that TokenExchange
+                            sets through its own fields are reserved.
+                          maxLength: 128
+                          minLength: 1
+                          type: string
+                          x-kubernetes-validations:
+                          - message: this RFC 8693 parameter is set by its own tokenExchange
+                              field
+                            rule: '!(self in [''grant_type'', ''subject_token'', ''subject_token_type'',
+                              ''actor_token'', ''actor_token_type'', ''resource'',
+                              ''audience'', ''scope'', ''requested_token_type''])'
+                        value:
+                          description: Value is the parameter value.
+                          maxLength: 2048
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      - value
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  audiences:
+                    description: |-
+                      Audiences names the target services of the exchanged token. Each is sent
+                      as a separate audience parameter.
+                    items:
+                      maxLength: 512
+                      minLength: 1
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  requestedTokenType:
+                    description: |-
+                      RequestedTokenType is the requested_token_type parameter, for example
+                      urn:ietf:params:oauth:token-type:access_token. Omitted when unset.
+                    maxLength: 512
+                    minLength: 1
+                    type: string
+                  resources:
+                    description: |-
+                      Resources names the target resources of the exchanged token as absolute
+                      URIs without a fragment. Each is sent as a separate resource parameter.
+                    items:
+                      maxLength: 2048
+                      pattern: ^[A-Za-z][A-Za-z0-9+.-]*:[^#\x00-\x20\x7f]+$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                    x-kubernetes-validations:
+                    - message: resources must be valid absolute URIs
+                      rule: self.all(resource, isURL(resource))
+                  scopes:
+                    description: Scopes are sent space-joined as the scope parameter.
+                    items:
+                      maxLength: 256
+                      pattern: ^[\x21\x23-\x5b\x5d-\x7e]+$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  subjectActorJwt:
+                    description: |-
+                      SubjectActorJWT configures the Actor JWT sent as the subject_token. Its
+                      audiences identify the token endpoint and are independent of Audiences.
+                      Some endpoints end the exchanged token when this JWT expires.
+                    properties:
+                      audiences:
+                        description: |-
+                          Audiences names the services permitted to accept this token. The runtime
+                          control-plane audience is reserved and cannot be exported downstream.
+                        items:
+                          maxLength: 512
+                          minLength: 1
+                          type: string
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: the runtime control-plane audience is reserved
+                          rule: '!self.exists(a, a == ''kagent-runtime'')'
+                      expirationSeconds:
+                        default: 900
+                        description: |-
+                          ExpirationSeconds requests a token lifetime. Substrate refreshes tokens at
+                          the gateway independently of the invocation caller's token lifetime.
+                        format: int64
+                        maximum: 3600
+                        minimum: 300
+                        type: integer
+                    required:
+                    - audiences
+                    type: object
+                  tokenUrl:
+                    description: |-
+                      TokenURL is the HTTPS token endpoint, with a lowercase DNS hostname and
+                      no userinfo, query, or fragment. The gateway calls it directly, so it
+                      needs no egress destination of its own.
+                    maxLength: 2048
+                    pattern: ^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^?#\x00-\x20\x7f]*)?$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: tokenUrl must be a valid URL whose hostname has at
+                        most 253 characters
+                      rule: isURL(self) && url(self).getHostname().size() <= 253
+                required:
+                - subjectActorJwt
+                - tokenUrl
+                type: object
               tokenPassthrough:
                 description: |-
                   TokenPassthrough forwards the bearer token from the incoming A2A request
@@ -3004,12 +4022,17 @@ spec:
                 is enabled
               rule: '!(has(self.tokenPassthrough) && self.tokenPassthrough) || !has(self.headersFrom)
                 || !self.headersFrom.exists(h, h.name.lowerAscii() == ''authorization'')'
+            - message: headersFrom cannot set Authorization when tokenExchange is
+                enabled
+              rule: '!has(self.tokenExchange) || !has(self.headersFrom) || !self.headersFrom.exists(h,
+                h.name.lowerAscii() == ''authorization'')'
             - message: headersFrom cannot set Authorization when actorJwt is enabled
               rule: '!has(self.actorJwt) || !has(self.headersFrom) || !self.headersFrom.exists(h,
                 h.name.lowerAscii() == ''authorization'')'
-            - message: at most one of the fields in [actorJwt tokenPassthrough] may
-                be set
-              rule: (has(self.actorJwt)?1:0)+(has(self.tokenPassthrough)?1:0) <= 1
+            - message: at most one of the fields in [actorJwt tokenExchange tokenPassthrough]
+                may be set
+              rule: (has(self.actorJwt)?1:0)+(has(self.tokenExchange)?1:0)+(has(self.tokenPassthrough)?1:0)
+                <= 1
           status:
             description: RemoteMCPServerStatus defines the observed state of RemoteMCPServer.
             properties:
@@ -3025,6 +4048,7 @@ spec:
                       format: date-time
                       type: string
                     message:
+                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -3063,7 +4087,6 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
-                  - message
                   - reason
                   - status
                   - type
@@ -3152,30 +4175,41 @@ spec:
                 description: |-
                   EgressPolicyRefs grants additional access in this template's namespace.
                   Changes update the access of existing sandboxes without restarting them.
+                  Names are unique across kinds.
                 items:
-                  description: |-
-                    LocalObjectReference contains enough information to let you locate the
-                    referenced object inside the same namespace.
+                  description: EgressPolicyReference identifies an egress policy in
+                    the owner's namespace.
                   properties:
-                    name:
-                      default: ""
-                      description: |-
-                        Name of the referent.
-                        This field is effectively required, but due to backwards compatibility is
-                        allowed to be empty. Instances of this type with an empty value here are
-                        almost certainly wrong.
-                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    group:
+                      description: Group is the referenced API group. It defaults
+                        to api.kagent.dev.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                       type: string
+                    kind:
+                      description: Kind is the referenced kind. It defaults to EgressPolicy.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                      type: string
+                    name:
+                      description: Name is the referenced policy's name.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                  required:
+                  - name
                   type: object
-                  x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                  - message: a group other than api.kagent.dev requires its own kind
+                    rule: '!has(self.group) || self.group == ''api.kagent.dev'' ||
+                      (has(self.kind) && self.kind != ''EgressPolicy'')'
                 maxItems: 16
                 type: array
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
-                x-kubernetes-validations:
-                - message: egressPolicyRefs requires non-empty names
-                  rule: self.all(ref, has(ref.name) && ref.name != '')
               env:
                 description: |-
                   Env supplies runtime environment defaults.
@@ -3216,27 +4250,27 @@ spec:
                     - location
                     type: object
                   workerPoolRef:
-                    description: WorkerPoolRef references a WorkerPool in the resource's
-                      namespace.
+                    description: |-
+                      WorkerPoolRef references a WorkerPool. An omitted namespace means the
+                      resource's namespace.
                     properties:
                       name:
-                        default: ""
-                        description: |-
-                          Name of the referent.
-                          This field is effectively required, but due to backwards compatibility is
-                          allowed to be empty. Instances of this type with an empty value here are
-                          almost certainly wrong.
-                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                         type: string
+                      namespace:
+                        maxLength: 63
+                        pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - name
                     type: object
                     x-kubernetes-map-type: atomic
                 required:
                 - snapshotPolicy
                 - workerPoolRef
                 type: object
-                x-kubernetes-validations:
-                - message: workerPoolRef name must not be empty
-                  rule: self.workerPoolRef.name.size() > 0
               workload:
                 description: Workload selects the immutable runtime image.
                 properties:
@@ -3247,6 +4281,110 @@ spec:
                     type: string
                 required:
                 - image
+                type: object
+              workspace:
+                description: |-
+                  Workspace selects the repository captured during preparation. The
+                  workload image must include Git when a Git source is configured.
+                properties:
+                  repositories:
+                    description: |-
+                      Repositories selects the Git repositories to check out during preparation.
+                      Currently, at most one repository is supported. It is checked out directly
+                      into /data/workspace. An empty list leaves the workspace empty.
+                    items:
+                      description: |-
+                        GitWorkspaceSource prepares one repository. New instances reuse the prepared
+                        commit; resumes and forks preserve their saved files without fetching again.
+                      properties:
+                        credentialProvider:
+                          description: |-
+                            CredentialProvider selects a credential of an external credential provider
+                            that returns the complete Git HTTPS Authorization value. The provider
+                            must be registered with the egress gateway. Only golden preparation receives this grant.
+                          properties:
+                            name:
+                              description: |-
+                                Name is the provider's name as registered with the egress gateway, a
+                                lowercase DNS name. k8s.io and kagent.dev names are reserved.
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$
+                              type: string
+                              x-kubernetes-validations:
+                              - message: this credential provider name is reserved
+                                rule: self != 'k8s.io' && self != 'kagent.dev' &&
+                                  !self.endsWith('.kagent.dev')
+                            path:
+                              description: |-
+                                Path identifies the credential within the provider, as one or more
+                                segments separated by "/". The provider defines its meaning. The
+                                namespace of the resource naming the provider always precedes it and
+                                cannot be overridden.
+                              maxLength: 512
+                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$
+                              type: string
+                          required:
+                          - name
+                          - path
+                          type: object
+                        credentialRef:
+                          description: |-
+                            CredentialRef selects a same-namespace Secret key containing the complete
+                            Git HTTPS Authorization value. Only golden preparation receives this grant.
+                          properties:
+                            key:
+                              description: key is the key of the secret to select
+                                from.  Must be a valid secret key.
+                              type: string
+                            name:
+                              default: ""
+                              description: |-
+                                name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            optional:
+                              description: optional specifies whether the Secret or
+                                its key must be defined
+                              type: boolean
+                          required:
+                          - key
+                          type: object
+                          x-kubernetes-map-type: atomic
+                          x-kubernetes-validations:
+                          - message: credentialRef requires a Secret name and key
+                              and cannot be optional
+                            rule: has(self.name) && self.name != '' && self.key !=
+                              '' && (!has(self.optional) || !self.optional)
+                        ref:
+                          description: |-
+                            Ref selects a full commit SHA (recommended), branch, or tag.
+                            Branches and tags are resolved during preparation; moving them does not
+                            update the prepared workspace automatically. Use a SHA for reproducibility.
+                          maxLength: 256
+                          minLength: 1
+                          pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]*$
+                          type: string
+                        url:
+                          description: URL is an HTTPS repository URL without embedded
+                            credentials or a query.
+                          maxLength: 2048
+                          pattern: ^https://[^[:space:]@?#]+$
+                          type: string
+                      required:
+                      - ref
+                      - url
+                      type: object
+                      x-kubernetes-validations:
+                      - message: at most one of the fields in [credentialRef credentialProvider]
+                          may be set
+                        rule: (has(self.credentialRef)?1:0)+(has(self.credentialProvider)?1:0)
+                          <= 1
+                    maxItems: 1
+                    type: array
+                    x-kubernetes-list-type: atomic
                 type: object
             required:
             - substrate
@@ -3260,8 +4398,8 @@ spec:
                 description: |-
                   Conditions report runtime readiness and independent egress grant admission.
                   EgressPoliciesApplied is False for EgressPolicyNotFound, InvalidEgressPolicy,
-                  or EgressGrantConflict; Applied means all grants are admitted. Grant issues
-                  do not affect Ready.
+                  InvalidKind, or EgressGrantConflict; Applied means all grants are admitted.
+                  Grant issues do not affect Ready.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -3273,6 +4411,7 @@ spec:
                       format: date-time
                       type: string
                     message:
+                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -3311,7 +4450,6 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
-                  - message
                   - reason
                   - status
                   - type

@@ -141,7 +141,7 @@ spec:
     spec:
       containers:
       - name: controller
-        image: ghcr.io/kagent-dev/substrate/podcertcontroller:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/podcertcontroller:v1.1.0
         resources:
           limits:
             cpu: 500m

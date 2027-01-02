@@ -1,5 +1,5 @@
 chart:
   name: substrate-crds
-  version: 1.0.1
-  upstreamTgzSha256: 2f9b57899399ed959a229a31c951bbbecb821915a41c959446c7260ff124eafe
+  version: 1.1.0
+  upstreamTgzSha256: 324eae3546b2f01096021ce573e37a5ec786ab94ec8d4fcb3c5b61ecc042be48
 images: []

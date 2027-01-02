@@ -15,6 +15,7 @@
 suite: Control plane integration
 templates:
 - ate-api-server.yaml
+- ate-api-server-envvars.yaml
 - ate-api-config.yaml
 - ate-controller.yaml
 - atenet-router.yaml
@@ -115,6 +116,14 @@ tests:
         key: cloud.google.com/compute-class
         operator: Exists
         effect: NoSchedule
+- it: schedules atelet on every node by default
+  template: atelet.yaml
+  documentSelector:
+    path: kind
+    value: DaemonSet
+  asserts:
+  - notExists:
+      path: spec.template.spec.nodeSelector
 - it: keeps atelet running under node pressure
   template: atelet.yaml
   documentSelector:
@@ -131,20 +140,35 @@ tests:
     value: ResourceQuota
   asserts:
   - equal:
-      path: metadata.name
-      value: custom-atelet-critical-pods
-  - equal:
       path: metadata.namespace
       value: custom-system
   - equal:
-      path: spec.hard.pods
-      value: 1G
-  - contains:
-      path: spec.scopeSelector.matchExpressions
-      content:
-        scopeName: PriorityClass
-        operator: In
-        values: [system-node-critical, system-cluster-critical]
+      path: metadata.name
+      value: custom-atelet-critical-pods
+  - equal:
+      path: spec
+      value:
+        hard:
+          pods: 1G
+        scopeSelector:
+          matchExpressions:
+          - scopeName: PriorityClass
+            operator: In
+            values: [system-node-critical, system-cluster-critical]
+- it: restricts atelet to nodes matching atelet.nodeSelector
+  template: atelet.yaml
+  documentSelector:
+    path: kind
+    value: DaemonSet
+  set:
+    atelet:
+      nodeSelector:
+        pool: agents
+  asserts:
+  - equal:
+      path: spec.template.spec.nodeSelector
+      value:
+        pool: agents
 - it: lets atelet preserve image ownership and permissions
   template: atelet.yaml
   documentSelector:
@@ -182,6 +206,107 @@ tests:
       content:
         name: statusz
         containerPort: 4040
+- it: pins RustFS's IDs off OpenShift
+  template: rustfs.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - equal:
+      path: spec.template.spec.securityContext
+      value:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+- it: runs the credential provider as its image's non-root user
+  template: k8s-credential-provider.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - equal:
+      path: spec.template.spec.securityContext
+      value:
+        runAsNonRoot: true
+- it: leaves pod IDs to OpenShift's SCC
+  templates:
+  - k8s-credential-provider.yaml
+  - rustfs.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+    matchMany: true
+  capabilities:
+    apiVersions:
+    - security.openshift.io/v1
+  asserts:
+  - notExists:
+      path: spec.template.spec.securityContext.runAsUser
+  - notExists:
+      path: spec.template.spec.securityContext.runAsGroup
+  - notExists:
+      path: spec.template.spec.securityContext.fsGroup
+- it: stops OTLP push without an endpoint but keeps the scraped metrics
+  template: ate-controller.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_TRACES_EXPORTER
+        value: none
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_METRICS_EXPORTER
+        value: prometheus
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_LOGS_EXPORTER
+        value: none
+- it: stops the credential provider's OTLP push without an endpoint
+  template: k8s-credential-provider.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_TRACES_EXPORTER
+        value: none
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_METRICS_EXPORTER
+        value: prometheus
+- it: exports the credential provider's telemetry to the configured endpoint
+  template: k8s-credential-provider.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  set:
+    otel.endpoint: http://collector:4317
+    otel.metrics.enabled: false
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: http://collector:4317
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_METRICS_EXPORTER
+        value: none
+  - notContains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: OTEL_TRACES_EXPORTER
+        value: none
 - it: denies ingress by default in the release namespace
   template: ate-system-networkpolicies.yaml
   documentSelector:
@@ -511,3 +636,111 @@ tests:
       content:
         name: RUST_LOG
         value: "info,agentgateway=debug"
+- it: routes k8s.io credentials to the bundled provider on both listeners
+  template: atenet-egress.yaml
+  documentSelector:
+    path: kind
+    value: ConfigMap
+  asserts:
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: '(?s)credentialProviders:\n\s+- uriAuthority: "?k8s.io"?\n\s+target:\n\s+host: "?custom-k8s-credential-provider.custom-system.svc:50051"?.*credentialProviders:\n\s+- uriAuthority: "?k8s.io"?'
+- it: carries WebSocket upgrades over HTTP/1.1 under the egress policy
+  template: atenet-egress.yaml
+  documentSelector:
+    path: kind
+    value: ConfigMap
+  asserts:
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: '(?s)- name: websocket-upgrade\n.*?alpn: \[http/1.1\]\n\s+policies:\n\s+substrateEgress:\n\s+host: custom-api.custom-system.svc:443.*?credentialProviders:'
+- it: routes credentials only to extra providers when the bundled one is off
+  templates:
+  - atenet-egress.yaml
+  - k8s-credential-provider.yaml
+  set:
+    credentialProvider.enabled: false
+    atenetEgress.extraCredentialProviders:
+    - name: vault.example.com
+      address: vault-provider.vault.svc:50051
+  asserts:
+  - hasDocuments:
+      count: 0
+    template: k8s-credential-provider.yaml
+  - notMatchRegex:
+      path: data["config.yaml"]
+      pattern: 'k8s.io'
+    template: atenet-egress.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: 'uriAuthority: "vault.example.com"\n\s+target:\n\s+host: "vault-provider.vault.svc:50051"'
+    template: atenet-egress.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+- it: configures no credential providers when every provider is off
+  template: atenet-egress.yaml
+  set:
+    credentialProvider.enabled: false
+  documentSelector:
+    path: kind
+    value: ConfigMap
+  asserts:
+  - notMatchRegex:
+      path: data["config.yaml"]
+      pattern: credentialProviders
+- it: rejects an extra provider named k8s.io
+  template: atenet-egress.yaml
+  set:
+    atenetEgress.extraCredentialProviders:
+    - name: k8s.io
+      address: a.b.svc:50051
+  asserts:
+  - failedTemplate:
+      errorMessage: "atenetEgress.extraCredentialProviders: k8s.io is the bundled provider; set credentialProvider.enabled instead"
+- it: rejects an extra provider without a host:port address
+  template: atenet-egress.yaml
+  set:
+    atenetEgress.extraCredentialProviders:
+    - name: vault.example.com
+      address: vault-provider.vault.svc
+  asserts:
+  - failedTemplate:
+      errorMessage: "atenetEgress.extraCredentialProviders: vault.example.com needs an address as host:port"
+- it: passes an extra provider's cacheTtl to both listeners
+  template: atenet-egress.yaml
+  set:
+    atenetEgress.extraCredentialProviders:
+    - name: vault.example.com
+      address: vault-provider.vault.svc:50051
+      cacheTtl: 0s
+  documentSelector:
+    path: kind
+    value: ConfigMap
+  asserts:
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: '(?s)uriAuthority: "vault.example.com"\n\s+cacheTtl: "0s"\n\s+target:.*uriAuthority: "vault.example.com"\n\s+cacheTtl: "0s"\n\s+target:'
+- it: rejects an extra provider with a misspelled key
+  template: atenet-egress.yaml
+  set:
+    atenetEgress.extraCredentialProviders:
+    - name: vault.example.com
+      address: vault-provider.vault.svc:50051
+      cacheTTL: 0s
+  asserts:
+  - failedTemplate:
+      errorMessage: "atenetEgress.extraCredentialProviders: vault.example.com has unknown keys cacheTTL; allowed keys are name, address and cacheTtl"
+- it: rejects an extra provider cacheTtl that is not a duration
+  template: atenet-egress.yaml
+  set:
+    atenetEgress.extraCredentialProviders:
+    - name: vault.example.com
+      address: vault-provider.vault.svc:50051
+      cacheTtl: 5 minutes
+  asserts:
+  - failedTemplate:
+      errorMessage: "atenetEgress.extraCredentialProviders: vault.example.com needs cacheTtl in whole ns, us, ms, s, m or h, like 30s or 0s"

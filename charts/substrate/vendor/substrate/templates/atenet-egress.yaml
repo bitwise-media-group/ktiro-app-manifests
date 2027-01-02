@@ -19,6 +19,9 @@ kind: ServiceAccount
 metadata:
   name: {{ include "substrate.fullname" (list "atenet-egress" .) }}
   namespace: {{ .Release.Namespace }}
+  {{- with include "substrate.serviceAccountMetadata" (list "atenetEgress" dict .) }}
+  {{- . | trim | nindent 2 }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -33,7 +36,7 @@ data:
         mode: tunnel
       accessLog:
         add:
-          substrate.connect.authority: 'destination.address + ":" + string(destination.port)'
+          substrate.connect.authority: '(destination.address.contains(":") ? "[" + destination.address + "]" : destination.address) + ":" + string(destination.port)'
       # Authorize the actor identity at CONNECT-accept, before any tunnel
       # (HTTP, TLS, or opaque TCP) is terminated. Fails closed when the
       # control plane is unreachable.
@@ -67,50 +70,84 @@ data:
           cert: /run/egress-mitm/tls.crt
           key: /run/egress-mitm/tls.key
         routes:
+{{- with .Values.atenetEgress.serviceDNSHostname }}
+        # Services under this hostname serve certificates from the servicedns
+        # signer, which no public root covers. These routes come first so they
+        # match before the routes for other origins.
+        - name: servicedns-websocket-upgrade
+          hostnames: [{{ . | quote }}]
+          matches:
+          - headers:
+            - name: Connection
+              value:
+                regex: '(?i)(^|,)\s*upgrade\s*(,|$)'
+            - name: Upgrade
+              value:
+                regex: '(?i)(^|,)\s*websocket\s*(,|$)'
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+                alpn: [http/1.1]
+          policies:
+            substrateEgress:
+{{- include "substrate.egressPolicy" $ | nindent 14 }}
+        - name: servicedns-origin
+          hostnames: [{{ . | quote }}]
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+          policies:
+            substrateEgress:
+{{- include "substrate.egressPolicy" $ | nindent 14 }}
+{{- end }}
+        # WebSocket upgrades need HTTP/1.1 to the origin, so offer only
+        # http/1.1 in ALPN.
+        - name: websocket-upgrade
+          matches:
+          - headers:
+            - name: Connection
+              value:
+                regex: '(?i)(^|,)\s*upgrade\s*(,|$)'
+            - name: Upgrade
+              value:
+                regex: '(?i)(^|,)\s*websocket\s*(,|$)'
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                {{- if .Values.atenetEgress.upstreamCABundle.configMap }}
+                root: /run/egress-upstream-ca/ca-bundle.pem
+                {{- else }}
+                root: /etc/ssl/certs/ca-certificates.crt
+                {{- end }}
+                alpn: [http/1.1]
+          policies:
+            substrateEgress:
+{{- include "substrate.egressPolicy" . | nindent 14 }}
         - backends:
           - dynamic: {}
             policies:
               backendTLS:
+                {{- if .Values.atenetEgress.upstreamCABundle.configMap }}
+                root: /run/egress-upstream-ca/ca-bundle.pem
+                {{- else }}
                 root: /etc/ssl/certs/ca-certificates.crt
+                {{- end }}
           policies:
             substrateEgress:
-              host: {{ include "substrate.fullname" (list "api" .) }}.{{ .Release.Namespace }}.svc:443
-              policies:
-                backendTLS:
-                  cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                  key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                  root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
-              credentialProviders:
-              - uriAuthority: k8s.io
-                target:
-                  host: {{ include "substrate.fullname" (list "k8s-credential-provider" .) }}.{{ .Release.Namespace }}.svc:50051
-                  policies:
-                    backendTLS:
-                      cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                      key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                      root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+{{- include "substrate.egressPolicy" . | nindent 14 }}
       - protocol: HTTP
         routes:
         - backends:
           - dynamic:
-              target: 'destination.address + ":" + string(destination.port)'
+              target: '(destination.address.contains(":") ? "[" + destination.address + "]" : destination.address) + ":" + string(destination.port)'
           policies:
             substrateEgress:
-              host: {{ include "substrate.fullname" (list "api" .) }}.{{ .Release.Namespace }}.svc:443
-              policies:
-                backendTLS:
-                  cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                  key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                  root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
-              credentialProviders:
-              - uriAuthority: k8s.io
-                target:
-                  host: {{ include "substrate.fullname" (list "k8s-credential-provider" .) }}.{{ .Release.Namespace }}.svc:50051
-                  policies:
-                    backendTLS:
-                      cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                      key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
-                      root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+{{- include "substrate.egressPolicy" . | nindent 14 }}
       - protocol: TLS
         tcpRoutes:
         - backends:
@@ -132,8 +169,13 @@ spec:
     metadata:
       labels:
         app: atenet-egress
+        {{- with include "substrate.podLabels" $ }}{{- . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ include "substrate.fullname" (list "atenet-egress" .) }}
+      {{- with .Values.atenetEgress.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         sysctls:
         - name: net.ipv4.ip_unprivileged_port_start
@@ -155,6 +197,19 @@ spec:
               fieldPath: status.podIP
         - name: RUST_LOG
           value: {{ .Values.atenetEgress.agentgateway.logLevel | quote }}
+        # Mints dynamicCa leaves on P-384.
+        - name: ECC_CURVE
+          value: P384
+        {{- if or .Values.atenetEgress.tokenExchangeCABundle.clusterTrustBundle .Values.atenetEgress.tokenExchangeCABundle.configMap }}
+        # rustls-native-certs reads the system roots from these two paths, once at
+        # startup. Token exchange endpoints verify against the system roots, so the
+        # directory adds the tokenExchangeCABundle certificates below to them. Setting
+        # the directory alone would drop the image's roots.
+        - name: SSL_CERT_FILE
+          value: /etc/ssl/certs/ca-certificates.crt
+        - name: SSL_CERT_DIR
+          value: /run/token-exchange-ca
+        {{- end }}
         ports:
         - name: https
           containerPort: 8443
@@ -189,6 +244,17 @@ spec:
         - name: actor-id-ca-certs
           mountPath: /run/actor-id-ca-certs
           readOnly: true
+        {{- if or .Values.atenetEgress.tokenExchangeCABundle.clusterTrustBundle .Values.atenetEgress.tokenExchangeCABundle.configMap }}
+        - name: token-exchange-ca
+          mountPath: /run/token-exchange-ca
+          readOnly: true
+        {{- end }}
+        {{- if .Values.atenetEgress.upstreamCABundle.configMap }}
+        # A directory mount, not subPath, so the kubelet updates the file in place.
+        - name: egress-upstream-ca
+          mountPath: /run/egress-upstream-ca
+          readOnly: true
+        {{- end }}
       volumes:
       - name: egress-mitm
         secret:
@@ -206,7 +272,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: servicedns.podcert.ate.dev/identity
@@ -219,7 +285,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: podidentity.podcert.ate.dev/identity
@@ -230,6 +296,36 @@ spec:
       - name: actor-id-ca-certs
         secret:
           secretName: actor-id-ca-certs
+      {{- with .Values.atenetEgress.tokenExchangeCABundle }}
+      {{- if or .clusterTrustBundle .configMap }}
+      - name: token-exchange-ca
+        projected:
+          sources:
+          {{- if .clusterTrustBundle }}
+          - clusterTrustBundle:
+              name: {{ .clusterTrustBundle | quote }}
+              optional: true
+              path: ca.crt
+          {{- end }}
+          {{- if .configMap }}
+          - configMap:
+              name: {{ .configMap | quote }}
+              items:
+              - key: {{ required "atenetEgress.tokenExchangeCABundle.key is required" .key | quote }}
+                path: configmap-ca.crt
+          {{- end }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.atenetEgress.upstreamCABundle }}
+      {{- if .configMap }}
+      - name: egress-upstream-ca
+        configMap:
+          name: {{ .configMap | quote }}
+          items:
+          - key: {{ required "atenetEgress.upstreamCABundle.key is required" .key | quote }}
+            path: ca-bundle.pem
+      {{- end }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

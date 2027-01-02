@@ -1,5 +1,5 @@
 apiVersion: v2
-appVersion: v1.0.1
+appVersion: v1.1.0
 description: Agent Substrate CustomResourceDefinitions.
 home: https://github.com/agent-substrate/substrate
 keywords:
@@ -11,4 +11,4 @@ name: substrate-crds
 sources:
 - https://github.com/agent-substrate/substrate
 type: application
-version: 1.0.1
+version: 1.1.0

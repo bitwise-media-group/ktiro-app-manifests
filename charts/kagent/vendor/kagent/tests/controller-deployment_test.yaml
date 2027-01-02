@@ -14,6 +14,9 @@ tests:
       - equal:
           path: spec.replicas
           value: 1
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 180
       - hasDocuments:
           count: 1
 
@@ -26,6 +29,15 @@ tests:
       - equal:
           path: spec.replicas
           value: 3
+
+  - it: should render a custom controller termination grace period
+    template: controller-deployment.yaml
+    set:
+      controller.terminationGracePeriodSeconds: 180
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 180
 
   - it: should have correct controller container image
     template: controller-deployment.yaml
@@ -286,13 +298,13 @@ tests:
               sources:
                 - podCertificate:
                     signerName: postgres.podcert.ate.dev/identity
-                    keyType: ECDSAP256
+                    keyType: ECDSAP384
                     credentialBundlePath: kagent_owner_user.pem
                     userAnnotations:
                       postgres.podcert.ate.dev/username: kagent_owner_user
                 - podCertificate:
                     signerName: postgres.podcert.ate.dev/identity
-                    keyType: ECDSAP256
+                    keyType: ECDSAP384
                     credentialBundlePath: kagent_readwrite_user.pem
                     userAnnotations:
                       postgres.podcert.ate.dev/username: kagent_readwrite_user
@@ -323,7 +335,7 @@ tests:
               sources:
                 - podCertificate:
                     signerName: postgres.podcert.ate.dev/identity
-                    keyType: ECDSAP256
+                    keyType: ECDSAP384
                     credentialBundlePath: kagent_readwrite_user.pem
                     userAnnotations:
                       postgres.podcert.ate.dev/username: kagent_readwrite_user
@@ -334,18 +346,18 @@ tests:
                         podcert.ate.dev/canarying: live
                     path: trust-bundle.pem
 
-  - it: should use default httpGet startup probe
+  - it: should allow about ten minutes for controller startup
     template: controller-deployment.yaml
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /health
-      - equal:
-          path: spec.template.spec.containers[0].startupProbe.periodSeconds
-          value: 15
-      - equal:
-          path: spec.template.spec.containers[0].startupProbe.initialDelaySeconds
-          value: 15
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 120
 
   - it: should use default httpGet readiness probe
     template: controller-deployment.yaml
@@ -410,7 +422,7 @@ tests:
     asserts:
       - lengthEqual:
           path: spec.template.spec.containers[0].ports
-          count: 1
+          count: 2
       - notContains:
           path: spec.template.spec.containers[0].ports
           content:
@@ -453,4 +465,36 @@ tests:
           content:
             name: metrics
             containerPort: 9443
+            protocol: TCP
+
+  - it: should mount a ServiceDNS serving certificate and open the TLS port by default
+    template: controller-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: controller-tls
+            projected:
+              sources:
+                - podCertificate:
+                    signerName: servicedns.podcert.ate.dev/identity
+                    keyType: ECDSAP384
+                    credentialBundlePath: credential-bundle.pem
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: controller-tls
+            mountPath: /run/kagent-controller-tls
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: https
+            containerPort: 8444
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8083
             protocol: TCP

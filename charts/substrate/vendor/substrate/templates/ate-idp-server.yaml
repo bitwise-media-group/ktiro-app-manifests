@@ -19,6 +19,9 @@ kind: ServiceAccount
 metadata:
   name: {{ include "substrate.fullname" (list "ate-idp-server" .) }}
   namespace: {{ .Release.Namespace }}
+  {{- with include "substrate.serviceAccountMetadata" (list "ateIdpServer" dict .) }}
+  {{- . | trim | nindent 2 }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
@@ -39,9 +42,14 @@ spec:
     metadata:
       labels:
         app: ate-idp-server
+        {{- with include "substrate.podLabels" $ }}{{- . | nindent 8 }}{{- end }}
     spec:
       {{- with include "substrate.imagePullSecrets" . }}{{- . | nindent 6 }}{{- end }}
       serviceAccountName: {{ include "substrate.fullname" (list "ate-idp-server" .) }}
+      {{- with .Values.ateIdpServer.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
       - name: ate-idp-server
         image: {{ include "substrate.componentImage" (list "ate-idp-server" .) }}
@@ -85,7 +93,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
       # The pool ate-api-server signs with.
       - name: actor-id-jwt-pool

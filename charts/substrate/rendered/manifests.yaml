@@ -436,7 +436,7 @@ data:
         mode: tunnel
       accessLog:
         add:
-          substrate.connect.authority: 'destination.address + ":" + string(destination.port)'
+          substrate.connect.authority: '(destination.address.contains(":") ? "[" + destination.address + "]" : destination.address) + ":" + string(destination.port)'
       # Authorize the actor identity at CONNECT-accept, before any tunnel
       # (HTTP, TLS, or opaque TCP) is terminated. Fails closed when the
       # control plane is unreachable.
@@ -470,6 +470,100 @@ data:
           cert: /run/egress-mitm/tls.crt
           key: /run/egress-mitm/tls.key
         routes:
+        # Services under this hostname serve certificates from the servicedns
+        # signer, which no public root covers. These routes come first so they
+        # match before the routes for other origins.
+        - name: servicedns-websocket-upgrade
+          hostnames: ["*.kagent.svc"]
+          matches:
+          - headers:
+            - name: Connection
+              value:
+                regex: '(?i)(^|,)\s*upgrade\s*(,|$)'
+            - name: Upgrade
+              value:
+                regex: '(?i)(^|,)\s*websocket\s*(,|$)'
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+                alpn: [http/1.1]
+          policies:
+            substrateEgress:
+              host: api.ate-system.svc:443
+              policies:
+                backendTLS:
+                  cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+              credentialProviders:
+              - uriAuthority: "k8s.io"
+                target:
+                  host: "k8s-credential-provider.ate-system.svc:50051"
+                  policies:
+                    backendTLS:
+                      cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+        - name: servicedns-origin
+          hostnames: ["*.kagent.svc"]
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+          policies:
+            substrateEgress:
+              host: api.ate-system.svc:443
+              policies:
+                backendTLS:
+                  cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+              credentialProviders:
+              - uriAuthority: "k8s.io"
+                target:
+                  host: "k8s-credential-provider.ate-system.svc:50051"
+                  policies:
+                    backendTLS:
+                      cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+        # WebSocket upgrades need HTTP/1.1 to the origin, so offer only
+        # http/1.1 in ALPN.
+        - name: websocket-upgrade
+          matches:
+          - headers:
+            - name: Connection
+              value:
+                regex: '(?i)(^|,)\s*upgrade\s*(,|$)'
+            - name: Upgrade
+              value:
+                regex: '(?i)(^|,)\s*websocket\s*(,|$)'
+          backends:
+          - dynamic: {}
+            policies:
+              backendTLS:
+                root: /etc/ssl/certs/ca-certificates.crt
+                alpn: [http/1.1]
+          policies:
+            substrateEgress:
+              host: api.ate-system.svc:443
+              policies:
+                backendTLS:
+                  cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                  root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+              credentialProviders:
+              - uriAuthority: "k8s.io"
+                target:
+                  host: "k8s-credential-provider.ate-system.svc:50051"
+                  policies:
+                    backendTLS:
+                      cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+                      root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
         - backends:
           - dynamic: {}
             policies:
@@ -484,9 +578,9 @@ data:
                   key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
                   root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
               credentialProviders:
-              - uriAuthority: k8s.io
+              - uriAuthority: "k8s.io"
                 target:
-                  host: k8s-credential-provider.ate-system.svc:50051
+                  host: "k8s-credential-provider.ate-system.svc:50051"
                   policies:
                     backendTLS:
                       cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
@@ -496,7 +590,7 @@ data:
         routes:
         - backends:
           - dynamic:
-              target: 'destination.address + ":" + string(destination.port)'
+              target: '(destination.address.contains(":") ? "[" + destination.address + "]" : destination.address) + ":" + string(destination.port)'
           policies:
             substrateEgress:
               host: api.ate-system.svc:443
@@ -506,9 +600,9 @@ data:
                   key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
                   root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
               credentialProviders:
-              - uriAuthority: k8s.io
+              - uriAuthority: "k8s.io"
                 target:
-                  host: k8s-credential-provider.ate-system.svc:50051
+                  host: "k8s-credential-provider.ate-system.svc:50051"
                   policies:
                     backendTLS:
                       cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
@@ -1044,14 +1138,17 @@ spec:
         app: ate-api-server
       annotations:
         checksum/api-config: 06271baf49532c879aa3c58b48671884bcc858f09197412d682750496c33e1e1
+        checksum/api-envvars: e20b6cd2c0a55e929d9ea65eb50faa7ccc1b864f31dff32da405fc6d550520f0
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
     spec:
       serviceAccountName: ate-api-server
+      # Only ate-api-server calls the Kubernetes API, so only it mounts the token.
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 40
       initContainers:
       - name: objectstore-plugin
-        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
         restartPolicy: Always
         args:
         - control
@@ -1095,6 +1192,12 @@ spec:
               fieldPath: metadata.namespace
         - name: ATE_STORAGE_BACKEND
           value: "gcs"
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         volumeMounts:
         - name: objectstore-plugin
           mountPath: /run/objectstore-plugin
@@ -1108,7 +1211,7 @@ spec:
           capabilities:
             add: [NET_BIND_SERVICE]
             drop: [ALL]
-        image: ghcr.io/kagent-dev/substrate/ateapi:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/ateapi:v1.1.0
         resources:
           limits:
             cpu: "2"
@@ -1168,6 +1271,12 @@ spec:
             secretKeyRef:
               name: "substrate-postgres-owner"
               key: "ownerConnectionString"
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         envFrom:
         - configMapRef:
             name: ate-api-server-envvars
@@ -1181,6 +1290,9 @@ spec:
         - { name: podidentity,         mountPath: /run/podidentity.podcert.ate.dev, readOnly: true }
         - { name: api-config, mountPath: /run/apiconfig.ate.dev, readOnly: true }
         - { name: authentication-config, mountPath: /etc/ateapi/authentication, readOnly: true }
+        - name: kube-api-access
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
         ports:
         - containerPort: 443
         - name: prometheus
@@ -1214,7 +1326,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: servicedns.podcert.ate.dev/identity
@@ -1247,7 +1359,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: podidentity.podcert.ate.dev/identity
@@ -1255,6 +1367,21 @@ spec:
                 matchLabels:
                   podcert.ate.dev/canarying: live
               path: trust-bundle.pem
+      - name: kube-api-access
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: token
+          - configMap:
+              name: kube-root-ca.crt
+              items:
+              - key: ca.crt
+                path: ca.crt
+          - downwardAPI:
+              items:
+              - path: namespace
+                fieldRef:
+                  fieldPath: metadata.namespace
 
 ---
 # Source: substrate/templates/ate-controller.yaml
@@ -1282,7 +1409,7 @@ spec:
           runAsNonRoot: true
           capabilities:
             drop: [ALL]
-        image: ghcr.io/kagent-dev/substrate/atecontroller:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/atecontroller:v1.1.0
         resources:
           limits:
             cpu: "1"
@@ -1314,6 +1441,12 @@ spec:
           value: "none"
         - name: ATE_WORKER_OTEL_METRICS_EXPORTER
           value: "none"
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         ports:
         - name: metrics
           containerPort: 8080
@@ -1339,7 +1472,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
 
 ---
@@ -1366,7 +1499,7 @@ spec:
       serviceAccountName: ate-idp-server
       containers:
       - name: ate-idp-server
-        image: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.1.0
         resources:
           {}
         args:
@@ -1407,7 +1540,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
       # The pool ate-api-server signs with.
       - name: actor-id-jwt-pool
@@ -1446,7 +1579,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
       - name: agentgateway
-        image: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+        image: cr.agentgateway.dev/agentgateway:v0.0.0-alpha.9dcde506@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9
         resources:
           limits:
             cpu: "2"
@@ -1464,6 +1597,17 @@ spec:
               fieldPath: status.podIP
         - name: RUST_LOG
           value: "info"
+        # Mints dynamicCa leaves on P-384.
+        - name: ECC_CURVE
+          value: P384
+        # rustls-native-certs reads the system roots from these two paths, once at
+        # startup. Token exchange endpoints verify against the system roots, so the
+        # directory adds the tokenExchangeCABundle certificates below to them. Setting
+        # the directory alone would drop the image's roots.
+        - name: SSL_CERT_FILE
+          value: /etc/ssl/certs/ca-certificates.crt
+        - name: SSL_CERT_DIR
+          value: /run/token-exchange-ca
         ports:
         - name: https
           containerPort: 8443
@@ -1498,6 +1642,9 @@ spec:
         - name: actor-id-ca-certs
           mountPath: /run/actor-id-ca-certs
           readOnly: true
+        - name: token-exchange-ca
+          mountPath: /run/token-exchange-ca
+          readOnly: true
       volumes:
       - name: egress-mitm
         secret:
@@ -1515,7 +1662,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: servicedns.podcert.ate.dev/identity
@@ -1528,7 +1675,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: podidentity.podcert.ate.dev/identity
@@ -1539,6 +1686,13 @@ spec:
       - name: actor-id-ca-certs
         secret:
           secretName: actor-id-ca-certs
+      - name: token-exchange-ca
+        projected:
+          sources:
+          - clusterTrustBundle:
+              name: "atenet-token-exchange-ca"
+              optional: true
+              path: ca.crt
 
 ---
 # Source: substrate/templates/atenet-router.yaml
@@ -1565,7 +1719,7 @@ spec:
       serviceAccountName: atenet-router
       containers:
       - name: agentgateway
-        image: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+        image: cr.agentgateway.dev/agentgateway:v0.0.0-alpha.9dcde506@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9
         resources:
           limits:
             cpu: "2"
@@ -1614,7 +1768,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
               certificateChainPath: cert.pem
               keyPath: key.pem
@@ -1632,7 +1786,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
               certificateChainPath: cert.pem
               keyPath: key.pem
@@ -1666,12 +1820,10 @@ spec:
     spec:
       serviceAccountName: k8s-credential-provider
       securityContext:
-        runAsUser: 65532
-        runAsGroup: 65532
         runAsNonRoot: true
       containers:
       - name: k8s-credential-provider
-        image: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.1.0
         resources:
           limits:
             cpu: 500m
@@ -1693,6 +1845,13 @@ spec:
         - "--namespace-policy-file=/etc/k8s-credential-provider/namespace-policy.yaml"
         - "--injector-identity=spiffe://cluster.local/ns/ate-system/sa/atenet-egress"
         - "--log-level=info"
+        env:
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         ports:
         - name: grpc
           containerPort: 50051
@@ -1729,7 +1888,7 @@ spec:
           sources:
           - podCertificate:
               signerName: servicedns.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: servicedns.podcert.ate.dev/identity
@@ -1742,7 +1901,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: podidentity.podcert.ate.dev/identity
@@ -1789,7 +1948,7 @@ metadata:
     sandboxconfig.ate.dev/is-class-default: "true"
 spec:
   sandboxClass: gvisor
-  defaultVersion: v7
+  defaultVersion: v9
   versions:
   # gVisor release 20261026.0. ateworker-gvisor saves container rootfs overlays
   # (rootfs/) and durable-dir volumes (fs/) as separate checkpoint bundles. That
@@ -1797,8 +1956,9 @@ spec:
   # ateworker-gvisor also runs the sandbox with no root container
   # (google/gvisor#15551). This release's restore picks each container's init
   # process correctly in such a sandbox (google/gvisor@29b97c66d945).
+  # Disabled in favor of 20261207.3 security fixes.
   - name: v6
-    state: Enabled
+    state: Disabled
     assets:
       amd64:
         gvisor:
@@ -1808,9 +1968,9 @@ spec:
         gvisor:
           url: "gs://gvisor/releases/release/20261026.0/aarch64/gvisor.tar.zstd"
           sha256: "6257e49955f13e6caceb2c4181c5dc5406c460e805940c944e67ad65553f5b02"
-  # gVisor release 20261102.0.
+  # gVisor release 20261102.0. Disabled in favor of 20261207.3 security fixes.
   - name: v7
-    state: Enabled
+    state: Disabled
     assets:
       amd64:
         gvisor:
@@ -1820,6 +1980,18 @@ spec:
         gvisor:
           url: "gs://gvisor/releases/release/20261102.0/aarch64/gvisor.tar.zstd"
           sha256: "f702ae92ad7a0c4134be34ca23f52966dbb696db0c0f5b8ec439210ab2cd7c6a"
+  # gVisor release 20261207.3.
+  - name: v9
+    state: Enabled
+    assets:
+      amd64:
+        gvisor:
+          url: "gs://gvisor/releases/release/20261207.3/x86_64/gvisor.tar.zstd"
+          sha256: "726ecf696617ed84779827efee8ba56c232c96b3954ed8e8dbbfca572c309b14"
+      arm64:
+        gvisor:
+          url: "gs://gvisor/releases/release/20261207.3/aarch64/gvisor.tar.zstd"
+          sha256: "b5eb766639dff6594dc1f86d995891f677c6dff0cf7bb09a4879dd6c03260d63"
 
 ---
 # Source: substrate/templates/sandboxconfig-validation.yaml

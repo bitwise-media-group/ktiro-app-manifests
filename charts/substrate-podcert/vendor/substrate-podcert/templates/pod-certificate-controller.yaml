@@ -149,6 +149,7 @@ spec:
     metadata:
       labels:
         app: podcertificate-controller
+        {{- with include "podcert.podLabels" . }}{{- . | nindent 8 }}{{- end }}
     spec:
       {{- with include "podcert.imagePullSecrets" . }}{{- . | nindent 6 }}{{- end }}
       containers:
@@ -218,8 +219,10 @@ spec:
               - key: "pool"
                 path: "postgres-pool.json"
       dnsPolicy: Default
+      {{- with .Values.nodeSelector }}
       nodeSelector:
-        kubernetes.io/os: linux
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       restartPolicy: Always
       schedulerName: default-scheduler
       securityContext: {}

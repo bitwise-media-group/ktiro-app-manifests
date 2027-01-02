@@ -1,6 +1,6 @@
 ---
 # Source: substrate-atelet/templates/atelet.yaml
-# Admit critical atelet pods on clusters that restrict system priority classes.
+# Admit critical atelet pods on clusters that restrict critical priorities.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -117,6 +117,8 @@ spec:
         prometheus.io/port: "9090"
     spec:
       serviceAccountName: atelet
+      # Only atelet calls the Kubernetes API, so only it mounts the token.
+      automountServiceAccountToken: false
       priorityClassName: system-cluster-critical
       # Run on nodes reserved for any WorkerPool sandbox class.
       tolerations:
@@ -129,7 +131,7 @@ spec:
         effect: NoSchedule
       initContainers:
       - name: objectstore-plugin
-        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.1.0
         restartPolicy: Always
         args:
         - node
@@ -164,6 +166,12 @@ spec:
               fieldPath: metadata.namespace
         - name: ATE_STORAGE_BACKEND
           value: "gcs"
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         volumeMounts:
         - name: ate-base
           mountPath: /var/lib/ate
@@ -177,7 +185,7 @@ spec:
           readOnly: true
       containers:
       - name: atelet
-        image: ghcr.io/kagent-dev/substrate/atelet:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/atelet:v1.1.0
         args:
         - "--preview=PerTemplateSnapshotLocation,GoldenEgressPolicy"
         - --objectstore-plugin-socket=/run/objectstore-plugin/node.sock
@@ -223,6 +231,12 @@ spec:
               fieldPath: metadata.uid
         - name: OTEL_RESOURCE_ATTRIBUTES
           value: k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(POD_NAME),k8s.pod.uid=$(POD_UID),k8s.node.name=$(NODE_NAME),service.instance.id=$(POD_UID)
+        - name: OTEL_TRACES_EXPORTER
+          value: none
+        - name: OTEL_METRICS_EXPORTER
+          value: prometheus
+        - name: OTEL_LOGS_EXPORTER
+          value: none
         ports:
         - name: grpc
           containerPort: 21998
@@ -251,6 +265,8 @@ spec:
         - name: ate-base
           mountPath: /var/lib/ate
           mountPropagation: HostToContainer
+        - name: atelet-base
+          mountPath: /var/lib/atelet
         - name: podidentity
           mountPath: /run/podidentity.podcert.ate.dev
           readOnly: true
@@ -264,6 +280,9 @@ spec:
         - name: host-dev
           mountPath: /host/dev
           readOnly: true
+        - name: kube-api-access
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
       volumes:
       - name: objectstore-plugin
         emptyDir: {}
@@ -273,6 +292,10 @@ spec:
       - name: ate-base
         hostPath:
           path: /var/lib/ate
+          type: DirectoryOrCreate
+      - name: atelet-base
+        hostPath:
+          path: /var/lib/atelet
           type: DirectoryOrCreate
       - name: kubelet-plugins
         hostPath:
@@ -291,7 +314,7 @@ spec:
           sources:
           - podCertificate:
               signerName: podidentity.podcert.ate.dev/identity
-              keyType: ECDSAP256
+              keyType: ECDSAP384
               credentialBundlePath: credential-bundle.pem
           - clusterTrustBundle:
               signerName: podidentity.podcert.ate.dev/identity
@@ -308,3 +331,18 @@ spec:
                 matchLabels:
                   podcert.ate.dev/canarying: live
               path: trust-bundle.pem
+      - name: kube-api-access
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: token
+          - configMap:
+              name: kube-root-ca.crt
+              items:
+              - key: ca.crt
+                path: ca.crt
+          - downwardAPI:
+              items:
+              - path: namespace
+                fieldRef:
+                  fieldPath: metadata.namespace

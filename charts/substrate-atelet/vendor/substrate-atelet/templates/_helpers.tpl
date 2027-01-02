@@ -30,6 +30,16 @@ substrate release references.
 {{- end -}}
 {{- end -}}
 
+{{/* The app label is reserved for the atelet DaemonSet selector. */}}
+{{- define "substrate.podLabels" -}}
+{{- with .Values.podLabels -}}
+{{- if hasKey . "app" -}}
+{{- fail "podLabels must not set app: it is the selector label of the atelet DaemonSet" -}}
+{{- end -}}
+{{- toYaml . -}}
+{{- end -}}
+{{- end -}}
+
 {{/* OTLP endpoint a signal exports to. Copied from the substrate chart. */}}
 {{- define "substrate.otel.signalEndpoint" -}}
 {{- $signal := index . 0 -}}
@@ -49,11 +59,13 @@ substrate release references.
 {{- end }}
 {{- range $signal := list "traces" "metrics" "logs" }}
 {{- $cfg := index $otel $signal }}
-{{- if not $cfg.enabled }}
-{{- /* Request no OTLP export with the SDK exporter name "none".
+{{- if not (include "substrate.otel.signalEndpoint" (list $signal $)) }}
+{{- /* Disabled, or enabled with no endpoint: request no OTLP export, since
+       otlp without one retries localhost:4317. Enabled metrics keep the
+       scraped endpoint with "prometheus"; otherwise the SDK name "none".
        Actor events still go to stdout. */}}
 - name: OTEL_{{ upper $signal }}_EXPORTER
-  value: none
+  value: {{ ternary "prometheus" "none" (and $cfg.enabled (eq $signal "metrics")) }}
 {{- else if $cfg.endpoint }}
 - name: OTEL_EXPORTER_OTLP_{{ upper $signal }}_ENDPOINT
   value: {{ $cfg.endpoint | quote }}

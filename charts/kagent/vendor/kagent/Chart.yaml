@@ -5,7 +5,7 @@ dependencies:
 - condition: kagent-tools.enabled
   name: kagent-tools
   repository: oci://ghcr.io/kagent-dev/tools/helm
-  version: 0.3.0
+  version: 0.3.2
 - condition: oauth2-proxy.enabled
   name: oauth2-proxy
   repository: https://oauth2-proxy.github.io/manifests
@@ -13,4 +13,4 @@ dependencies:
 description: A Helm chart for kagent, built with Google ADK
 name: kagent
 type: application
-version: 1.0.1
+version: 1.1.1

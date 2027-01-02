@@ -20,6 +20,9 @@ kind: ServiceAccount
 metadata:
   name: {{ include "substrate.fullname" (list "rustfs" .) }}
   namespace: {{ .Release.Namespace }}
+  {{- with include "substrate.serviceAccountMetadata" (list "rustfs" dict .) }}
+  {{- . | trim | nindent 2 }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -67,12 +70,19 @@ spec:
     metadata:
       labels:
         app: rustfs
+        {{- with include "substrate.podLabels" $ }}{{- . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ include "substrate.fullname" (list "rustfs" .) }}
+      {{- with .Values.rustfs.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if include "substrate.pinIDs" . }}
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+{{- end }}
       {{- with include "substrate.imagePullSecrets" . }}{{- . | nindent 6 }}{{- end }}
       containers:
       - name: rustfs
@@ -117,6 +127,10 @@ spec:
     spec:
       restartPolicy: OnFailure
       serviceAccountName: {{ include "substrate.fullname" (list "rustfs" .) }}
+      {{- with .Values.rustfs.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with include "substrate.imagePullSecrets" . }}{{- . | nindent 6 }}{{- end }}
       containers:
       - name: create-bucket

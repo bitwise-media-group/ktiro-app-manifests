@@ -127,11 +127,13 @@ Usage:
 {{- end }}
 {{- range $signal := list "traces" "metrics" "logs" }}
 {{- $cfg := index $otel $signal }}
-{{- if not $cfg.enabled }}
-{{- /* Request no OTLP export with the SDK exporter name "none".
+{{- if not (include "substrate.otel.signalEndpoint" (list $signal $)) }}
+{{- /* Disabled, or enabled with no endpoint: request no OTLP export, since
+       otlp without one retries localhost:4317. Enabled metrics keep the
+       scraped endpoint with "prometheus"; otherwise the SDK name "none".
        Actor events still go to stdout. */}}
 - name: OTEL_{{ upper $signal }}_EXPORTER
-  value: none
+  value: {{ ternary "prometheus" "none" (and $cfg.enabled (eq $signal "metrics")) }}
 {{- else if $cfg.endpoint }}
 - name: OTEL_EXPORTER_OTLP_{{ upper $signal }}_ENDPOINT
   value: {{ $cfg.endpoint | quote }}
@@ -232,11 +234,65 @@ imagePullSecrets:
 {{- end -}}
 
 {{/*
+The podLabels entries for a pod template, as YAML map entries. Renders nothing
+when podLabels is empty. The chart's own `app` label is the selector of every
+workload, so a podLabels entry cannot replace it.
+*/}}
+{{- define "substrate.podLabels" -}}
+{{- with .Values.podLabels -}}
+{{- if hasKey . "app" -}}
+{{- fail "podLabels must not set app: it is the selector label of every workload in the chart" -}}
+{{- end -}}
+{{- toYaml . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+labels and annotations for a component ServiceAccount's metadata: the chart's
+own labels plus <component>.serviceAccount.labels, and
+<component>.serviceAccount.annotations. A user label cannot replace a chart
+label.
+
+Usage:
+  {{- with include "substrate.serviceAccountMetadata" (list "ateClient" (dict "apps" "ate-client") .) }}
+  {{- . | trim | nindent 2 }}
+  {{- end }}
+*/}}
+{{- define "substrate.serviceAccountMetadata" -}}
+{{- $component := index . 0 -}}
+{{- $chartLabels := index . 1 -}}
+{{- $ctx := index . 2 -}}
+{{- $sa := (index $ctx.Values $component).serviceAccount | default dict -}}
+{{- $userLabels := $sa.labels | default dict -}}
+{{- range $key, $_ := $chartLabels -}}
+{{- if hasKey $userLabels $key -}}
+{{- fail (printf "%s.serviceAccount.labels must not set %s: the chart sets it" $component $key) -}}
+{{- end -}}
+{{- end -}}
+{{- with merge (dict) $chartLabels $userLabels }}
+labels:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $sa.annotations }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{/*
 imagePullPolicy: global.imagePullPolicy when set, IfNotPresent otherwise. One
 definition so the fallback cannot drift between pods.
 */}}
 {{- define "substrate.imagePullPolicy" -}}
 {{- ((.Values.global).imagePullPolicy) | default "IfNotPresent" -}}
+{{- end -}}
+
+{{/*
+Empty on OpenShift, whose restricted-v2 SCC assigns each pod's UID and fsGroup
+and refuses IDs outside the namespace's range.
+*/}}
+{{- define "substrate.pinIDs" -}}
+{{- if not (.Capabilities.APIVersions.Has "security.openshift.io/v1") }}true{{ end -}}
 {{- end -}}
 
 {{/* Object storage settings shared by object-store plugins. */}}
@@ -259,3 +315,66 @@ definition so the fallback cannot drift between pods.
 {{ toYaml . }}
 {{- end }}
 {{- end }}
+
+{{/*
+The egress gateway's credentialProviders: the bundled k8s.io provider when
+credentialProvider.enabled, then atenetEgress.extraCredentialProviders. Renders
+nothing when there are none, so every injection fails closed.
+*/}}
+{{/* The substrateEgress policy every egress route applies. */}}
+{{- define "substrate.egressPolicy" -}}
+host: {{ include "substrate.fullname" (list "api" .) }}.{{ .Release.Namespace }}.svc:443
+policies:
+  backendTLS:
+    cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+    key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+    root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+{{ include "substrate.credentialProviders" . }}
+{{- end -}}
+
+{{- define "substrate.credentialProviders" -}}
+{{- $providers := list -}}
+{{- if .Values.credentialProvider.enabled -}}
+{{- $providers = append $providers (dict "name" "k8s.io" "address" (printf "%s.%s.svc:50051" (include "substrate.fullname" (list "k8s-credential-provider" .)) .Release.Namespace)) -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range .Values.atenetEgress.extraCredentialProviders -}}
+{{- if not .name -}}
+{{- fail "atenetEgress.extraCredentialProviders: each provider needs a name" -}}
+{{- end -}}
+{{- $unknown := omit . "name" "address" "cacheTtl" -}}
+{{- if $unknown -}}
+{{- fail (printf "atenetEgress.extraCredentialProviders: %s has unknown keys %s; allowed keys are name, address and cacheTtl" .name (keys $unknown | sortAlpha | join ", ")) -}}
+{{- end -}}
+{{- if eq .name "k8s.io" -}}
+{{- fail "atenetEgress.extraCredentialProviders: k8s.io is the bundled provider; set credentialProvider.enabled instead" -}}
+{{- end -}}
+{{- if hasKey $seen .name -}}
+{{- fail (printf "atenetEgress.extraCredentialProviders: duplicate name %q" .name) -}}
+{{- end -}}
+{{- if not (regexMatch "^[^:]+:[0-9]+$" (.address | default "")) -}}
+{{- fail (printf "atenetEgress.extraCredentialProviders: %s needs an address as host:port" .name) -}}
+{{- end -}}
+{{- if and (hasKey . "cacheTtl") (not (regexMatch "^([0-9]+(ns|us|ms|s|m|h))+$" (toString .cacheTtl))) -}}
+{{- fail (printf "atenetEgress.extraCredentialProviders: %s needs cacheTtl in whole ns, us, ms, s, m or h, like 30s or 0s" .name) -}}
+{{- end -}}
+{{- $_ := set $seen .name true -}}
+{{- $providers = append $providers (pick . "name" "address" "cacheTtl") -}}
+{{- end -}}
+{{- if $providers -}}
+credentialProviders:
+{{- range $providers }}
+- uriAuthority: {{ .name | quote }}
+  {{- if hasKey . "cacheTtl" }}
+  cacheTtl: {{ .cacheTtl | quote }}
+  {{- end }}
+  target:
+    host: {{ .address | quote }}
+    policies:
+      backendTLS:
+        cert: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+        key: /run/podidentity.podcert.ate.dev/credential-bundle.pem
+        root: /run/servicedns.podcert.ate.dev/trust-bundle.pem
+{{- end }}
+{{- end }}
+{{- end -}}

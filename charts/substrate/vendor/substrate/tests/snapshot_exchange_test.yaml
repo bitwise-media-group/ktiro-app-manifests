@@ -47,7 +47,7 @@ tests:
       path: data.ATE_API_SNAPSHOT_TRANSFER_SERVICE_ACCOUNT
       value: snapshot-transfer@example.iam.gserviceaccount.com
 - it: requires a snapshot location for external storage
-  template: ate-api-server-envvars.yaml
+  template: ate-api-server.yaml
   set:
     rustfs.enabled: false
   asserts:
@@ -62,7 +62,7 @@ tests:
   - equal:
       path: data.ATE_API_SNAPSHOT_LOCATION
       value: ""
-- it: supplies the exchange identity and trust for OIDC discovery
+- it: supplies the exchange identity and issuer trust
   template: ate-api-server.yaml
   documentSelector:
     path: kind

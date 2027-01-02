@@ -6,15 +6,17 @@ name: substrate
 chart:
   # Substrate publishes its charts unsigned (helm push to ghcr.io, no
   # cosign signature, bundle or attestation) — documented gap. The
-  # constraint stays in the 1.0 minor: kagent's controller, Substrate's CRDs,
-  # control plane and workers must be upgraded together, so moving them is
-  # a reviewed platform release. Released with the other substrate-* charts
-  # on one version stream; the lockstep group bumps all four in one PR.
+  # constraint holds the major only: it bounds what the mirror may offer, not
+  # what a cluster installs. kagent's controller, Substrate's CRDs, control
+  # plane and workers must be upgraded together, so the agent-runtime
+  # component's input-provider.yaml holds clusters to one minor. Released with
+  # the other substrate-* charts on one version stream; the lockstep group
+  # bumps all four in one PR.
   repo: oci://ghcr.io/kagent-dev/substrate/helm
   name: substrate
   lockstep: substrate
-  version: "1.0.1"
-  versionConstraint: ">=1.0.1 <1.1.0"
+  version: "1.1.0"
+  versionConstraint: ">=1.1.0 <2.0.0"
   verifyUpstream:
     provider: none
 discovery:

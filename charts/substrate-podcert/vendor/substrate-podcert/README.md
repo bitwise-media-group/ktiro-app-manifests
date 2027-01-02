@@ -31,11 +31,16 @@ release names prefix this name (for example, `team-ate-api-server`).
 
 Use `postgresClients` to authorize additional service accounts to request fixed
 PostgreSQL login identities. Entries use
-`namespace/service-account=username[,username]` form.
+`namespace/service-account=username[,username]` form. The controller refuses
+to start when an entry names `postgres`, `substrate_owner_user` or
+`substrate_readwrite_user`.
 
 Configure the controller image through `image.registry`, `image.repository`,
 and `image.tag`. `global.imageRegistry` overrides the registry, and
 `imagePullSecrets` and `global.imagePullSecrets` are merged for the controller pod.
+
+`podLabels` adds labels to the controller pod, next to its `app` label, which
+they cannot replace.
 
 For an existing installation, the controller resources must be transferred out
 of the application release before the new release can own them. Installing this

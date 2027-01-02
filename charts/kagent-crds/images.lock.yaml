@@ -1,5 +1,5 @@
 chart:
   name: kagent-crds
-  version: 1.0.1
-  upstreamTgzSha256: 6a6aebfc2667d5a6f1c058741b672b3023844b05e78b921b7576a5b71dd57b4b
+  version: 1.1.1
+  upstreamTgzSha256: 64db2197b2682482a747049b158175b2432bdae4ee14d0e199228303ab8993fd
 images: []

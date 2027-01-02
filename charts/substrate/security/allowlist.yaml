@@ -10,12 +10,15 @@
 # here means no fixed upstream build exists yet; the chart upgrade is
 # what clears it.
 vulnerabilities:
-  - id: CVE-2026-84243
-    statement: 'Fixed in glibc-2.44/glibc-2.44-locale-posix/ld-linux-2.44 2.44-r16; the locked image ships 2.44-r10. Found in cr.agentgateway.dev/agentgateway@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b: /usr/lib/apk/db/installed. Derived from the image scan at bump time; accepted in PR review.'
-    expired_at: "2027-02-27"
-  - id: GHSA-mgcc-cww5-fp2q
-    statement: 'Fixed in github.com/go-jose/go-jose/v4 4.1.6; the locked image ships v4.1.4. Found in ghcr.io/kagent-dev/substrate/objectstore-plugin@sha256:7396d01fdbf162158fdd2a24649b780fcb5b161c724e6a6824efdcb6d2442107: /ko-app/objectstore-plugin. Derived from the image scan at bump time; accepted in PR review.'
-    expired_at: "2027-02-27"
-  - id: GO-2026-6865
-    statement: 'Fixed in github.com/klauspost/compress 1.20.2; the locked image ships v1.19.1. Found in ghcr.io/kagent-dev/substrate/objectstore-plugin@sha256:7396d01fdbf162158fdd2a24649b780fcb5b161c724e6a6824efdcb6d2442107: /ko-app/objectstore-plugin. Derived from the image scan at bump time; accepted in PR review.'
-    expired_at: "2027-02-27"
+  - id: CVE-2026-136270
+    statement: 'Fixed in glibc-2.44/glibc-2.44-locale-posix/ld-linux-2.44 2.44-r34; the locked image ships 2.44-r32. Found in cr.agentgateway.dev/agentgateway@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9: /usr/lib/apk/db/installed. Derived from the image scan at bump time; accepted in PR review.'
+    expired_at: "2027-04-02"
+  - id: CVE-2026-146837
+    statement: 'Fixed in glibc-2.44/glibc-2.44-locale-posix/ld-linux-2.44 2.44-r38; the locked image ships 2.44-r32. Found in cr.agentgateway.dev/agentgateway@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9: /usr/lib/apk/db/installed. Derived from the image scan at bump time; accepted in PR review.'
+    expired_at: "2027-04-02"
+  - id: CVE-2026-146838
+    statement: 'Fixed in glibc-2.44/glibc-2.44-locale-posix/ld-linux-2.44 2.44-r34; the locked image ships 2.44-r32. Found in cr.agentgateway.dev/agentgateway@sha256:73f8032edd52b7c9776e032f3e6663a74806eaf4974a9a193d034c85ea05d1e9: /usr/lib/apk/db/installed. Derived from the image scan at bump time; accepted in PR review.'
+    expired_at: "2027-04-02"
+  - id: GO-2026-7051
+    statement: 'Fixed in golang.org/x/net 0.64.0; the locked image ships v0.62.0. Found in ghcr.io/kagent-dev/substrate/ate-idp-server@sha256:437256c878c697233f75078475ac89860ddc2e440fa5857fdc9aba336a56b43d: /ko-app/ate-idp-server; ghcr.io/kagent-dev/substrate/ateapi@sha256:de3bd74b35256ea1e8217eca0b7e046bb3712ddbcafa55686ca7adcf5f192261: /ko-app/ateapi; ghcr.io/kagent-dev/substrate/atecontroller@sha256:f94f665315804d17309b4126563b75122e53bb3b78ed324371162d4a4f524f3c: /ko-app/atecontroller; ghcr.io/kagent-dev/substrate/kubernetes-secrets@sha256:33732abc70523aecbe84c049eefab11fb02988433d39838c16e5417403f049ce: /ko-app/kubernetes-secrets; ghcr.io/kagent-dev/substrate/objectstore-plugin@sha256:5e389573a8df6044f1e1ed62b7c141e7827fe2d9a6503991956b1509b944fab5: /ko-app/objectstore-plugin. Derived from the image scan at bump time; accepted in PR review.'
+    expired_at: "2027-04-02"
