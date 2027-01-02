@@ -137,5 +137,43 @@
       group: { commitMessageTopic: "{{{groupName}}} charts" },
       semanticCommitScope: "{{{replace '^lockstep-' '' depType}}}",
     },
+    // kubectl-ate in the bootstrap image (the preset's release-asset manager reads its
+    // ARG *_RELEASE / *_SHA256 pairs). It writes the signing pools the Substrate charts
+    // read, so it moves in the substrate lockstep group's PR and under that group's rules:
+    // reviewed, never automerged, and no majors.
+    {
+      matchManagers: ["custom.regex"],
+      matchFileNames: ["Dockerfile.runtime-bootstrap"],
+      matchPackageNames: ["kagent-dev/substrate"],
+      groupName: "substrate",
+      group: { commitMessageTopic: "{{{groupName}}} charts" },
+      semanticCommitType: "feat",
+      semanticCommitScope: "substrate",
+      automerge: false,
+      addLabels: ["auto-merge"],
+      // The charts carry no release timestamp, so they never wait for the preset's
+      // cooldown. GitHub releases do carry one, and Renovate drops a waiting update from
+      // a branch whose other updates are ready: the charts would move without this.
+      minimumReleaseAge: null,
+      postUpgradeTasks: {
+        // The preset runs this for FROM bumps only. The new binary changes the image's
+        // findings too. Must match renovate-global.json5 allowedCommands exactly, and
+        // needs `docker: true` in renovate.yaml.
+        commands: [
+          "sh -c 'mise tasks info update-allowlists >/dev/null 2>&1 && [ -d security/allowlists ] || exit 0; mise install --locked github:bitwise-media-group/patchy aqua:google/osv-scanner aqua:anchore/grype && { docker buildx inspect renovate >/dev/null 2>&1 || docker buildx create --name renovate --driver docker-container >/dev/null; } && BUILDX_BUILDER=renovate mise run update-allowlists'",
+        ],
+        installTools: { mise: {} },
+        fileFilters: ["security/allowlists/**"],
+        // once for both architectures, after the charts' own tasks
+        executionMode: "branch",
+      },
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchFileNames: ["Dockerfile.runtime-bootstrap"],
+      matchPackageNames: ["kagent-dev/substrate"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
   ],
 }

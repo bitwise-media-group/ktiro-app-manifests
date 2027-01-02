@@ -84,8 +84,8 @@ pools Substrate's charts mount. It is Substrate's own `kubectl-ate`, fetched by 
 mirrored at, and a short script.
 
 Renovate opens a pull request when an upstream chart moves, one per lockstep group, and `patchy mirror upgrade`
-regenerates everything derived from the pin in it. `PR Validate` re-derives each changed entry and demands byte-identity
-before anything merges.
+regenerates everything derived from the pin in it. Substrate's also moves `kubectl-ate` and its checksums. `PR Validate`
+re-derives each changed entry and demands byte-identity before anything merges.
 
 ## Installing ktiro
 
