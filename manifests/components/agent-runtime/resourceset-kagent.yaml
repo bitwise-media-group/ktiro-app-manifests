@@ -1,0 +1,158 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# kagent, in the kagent namespace: its CRDs, then the controller, UI, tool
+# server and the gVisor WorkerPool agents run on. Charts and images come from
+# this repository's mirror and are verified against its release workflow
+# (KTIRO_RUNTIME_SUBJECT), as resourceset-agentgateway.yaml explains.
+#
+# No model provider: `providers: null` renders no default ModelConfig and no
+# provider key Secret. Which models an agent may reach is ktiro's to configure,
+# through the agent gateway (ktiro intent 0035).
+#
+# The database reference has the same shape as Substrate's
+# (resourceset-substrate.yaml), with the database, login and client
+# certificate all named kagent.
+#
+# kagent's own API has no sign-in here (its `insecure` mode, the chart's
+# default): it is a ClusterIP Service with no route to it, so anything that
+# can reach it inside the cluster is trusted. Do not publish it.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-kagent
+  namespace: ktiro
+  annotations:
+    # longer than the releases' own timeouts, one after another
+    fluxcd.controlplane.io/reconcileTimeout: 20m
+spec:
+  # Substrate serves the WorkerPool kind, signs the controller's certificates
+  # and runs the agents. Its set waits for the database already.
+  dependsOn:
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-substrate
+      namespace: ktiro
+      ready: true
+  wait: true
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: kagent
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    << if eq `${KTIRO_RUNTIME_SUBJECT:=}` "" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_SUBJECT (modules/google publishes it)" >><< end >>
+    << if eq "${KTIRO_DATABASE_PROVIDER:=none}" "none" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs a database (KTIRO_DATABASE_PROVIDER)" >><< end >>
+    ---
+    # the client certificate cert-manager issues for the login kagent
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: ktiro-database-kagent
+      namespace: kagent
+      annotations:
+        fluxcd.controlplane.io/copyFrom: ktiro/ktiro-database-kagent
+    type: kubernetes.io/tls
+    ---
+    # no credential in it: the login is the certificate mounted at these paths
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: kagent-postgres
+      namespace: kagent
+    stringData:
+      connectionString: "postgres://kagent@${KTIRO_DATABASE_HOST:=ktiro-db-rw.ktiro.svc}:${KTIRO_DATABASE_PORT:=5432}/kagent?sslmode=${KTIRO_DATABASE_SSLMODE:=verify-full}&sslrootcert=/run/ktiro-database/ca.crt&sslcert=/run/ktiro-database/tls.crt&sslkey=/run/ktiro-database/tls.key"
+    << range $chart := list "kagent-crds" "kagent" >>
+    ---
+    apiVersion: source.toolkit.fluxcd.io/v1
+    kind: OCIRepository
+    metadata:
+      name: << $chart >>
+      namespace: kagent
+    spec:
+      interval: 1h
+      url: oci://${PLATFORM_REGISTRY}/charts/<< $chart >>
+      provider: "${OCI_PROVIDER:=gcp}"
+      ref:
+        tag: << inputs.tag >>
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          # single-quoted, literal issuer and \z: see resourceset-agentgateway.yaml
+          - issuer: '^https://token\.actions\.githubusercontent\.com\z'
+            subject: '${KTIRO_RUNTIME_SUBJECT:=}'
+    << end >>
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: kagent-crds
+      namespace: kagent
+    spec:
+      interval: 30m
+      timeout: 5m
+      chartRef:
+        kind: OCIRepository
+        name: kagent-crds
+        namespace: kagent
+      install:
+        crds: CreateReplace
+      upgrade:
+        crds: CreateReplace
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: kagent
+      namespace: kagent
+    spec:
+      interval: 30m
+      timeout: 10m
+      dependsOn:
+        - name: kagent-crds
+      chartRef:
+        kind: OCIRepository
+        name: kagent
+        namespace: kagent
+      values:
+        global:
+          # Replaces the registry host of every image, the agent harnesses' in
+          # the controller's configuration included; all of them are on ghcr.io.
+          imageRegistry: ${CONTAINER_REGISTRY}/images/ghcr.io
+        providers: null
+        database:
+          postgres:
+            ownerConnectionStringSecretRef:
+              name: kagent-postgres
+              key: connectionString
+            readWriteConnectionStringSecretRef:
+              name: kagent-postgres
+              key: connectionString
+        config:
+          database:
+            owner:
+              role: kagent
+            readWrite:
+              role: kagent
+          sessions:
+            # a session survives two idle days
+            idleTtl: 172800s
+        controller:
+          # its identity to Substrate, which makes it a bootstrap owner
+          substrateClientCertificate:
+            enabled: true
+          volumes:
+            - name: ktiro-database
+              secret:
+                secretName: ktiro-database-kagent
+          volumeMounts:
+            - name: ktiro-database
+              mountPath: /run/ktiro-database
+              readOnly: true
+        substrateWorkerPool:
+          create: true
+          name: kagent-default
+          sandboxClass: gvisor
+          # Substrate's worker, at the version charts/kagent mirrors it
+          # (images.extra). Move it with the substrate charts.
+          workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0
+    << end >>

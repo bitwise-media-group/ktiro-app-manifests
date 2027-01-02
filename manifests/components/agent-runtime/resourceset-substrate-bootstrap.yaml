@@ -1,0 +1,112 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# Substrate's signing pools. Its charts mount six Secrets that only its own
+# installer creates, so a Job creates them in the cluster, with Substrate's
+# own CLI (Dockerfile.runtime-bootstrap): no key is in git or in terraform
+# state.
+#
+# The Job only ever creates. A pool that exists is kept, so the Job is safe
+# to run again, which it does when a new build of its image replaces it
+# (force: a Job's pod template is immutable). Its RBAC is that and no more:
+# create Secrets in the two namespaces, read none.
+#
+# The pools belong to no ResourceSet, so switching the runtime off and on
+# keeps them unless their namespaces go. Nothing rotates them: they last ten
+# years (images/runtime-bootstrap/bootstrap.sh).
+#
+# No ttlSecondsAfterFinished: a Job that removed itself would be created
+# again on the next reconcile. `wait` holds everything that depends on this
+# set until the Job has completed.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-substrate-bootstrap
+  namespace: ktiro
+spec:
+  # The namespaces and their image policy come first (resourceset.yaml).
+  dependsOn:
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-agent-runtime
+      namespace: ktiro
+      ready: true
+  wait: true
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: ktiro-runtime-bootstrap
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    ---
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: ktiro-runtime-bootstrap
+      namespace: podcertificate-controller-system
+    automountServiceAccountToken: false
+    << range $ns := list "podcertificate-controller-system" "ate-system" >>
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: ktiro-runtime-bootstrap
+      namespace: << $ns >>
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["create"]
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: ktiro-runtime-bootstrap
+      namespace: << $ns >>
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: ktiro-runtime-bootstrap
+    subjects:
+      - kind: ServiceAccount
+        name: ktiro-runtime-bootstrap
+        namespace: podcertificate-controller-system
+    << end >>
+    ---
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: ktiro-runtime-bootstrap
+      namespace: podcertificate-controller-system
+      annotations:
+        fluxcd.controlplane.io/force: enabled
+        fluxcd.controlplane.io/recreateOnFailure: enabled
+    spec:
+      backoffLimit: 6
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ktiro-runtime-bootstrap
+        spec:
+          restartPolicy: Never
+          serviceAccountName: ktiro-runtime-bootstrap
+          automountServiceAccountToken: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: bootstrap
+              image: ${PLATFORM_REGISTRY}/images/ktiro-runtime-bootstrap:<< inputs.tag >>
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+    << end >>

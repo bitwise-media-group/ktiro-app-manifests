@@ -1,0 +1,262 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# Agent Substrate, in ate-system: its CRDs, atelet (the DaemonSet that runs
+# the gVisor sandboxes) and the control plane, in Substrate's own install
+# order, all at the one version the substrate provider picks. Charts and
+# images come from this repository's mirror and are verified against its
+# release workflow (KTIRO_RUNTIME_SUBJECT), as resourceset-agentgateway.yaml
+# explains.
+#
+# Database. Substrate reads one reference, the host, port and sslmode ktiro
+# itself reads (KTIRO_DATABASE_*) plus its own database, login and client
+# certificate, all named substrate. It has no password: the connection string
+# names certificate files, so the Secret the chart wants it in holds nothing
+# secret. The certificate Secret is a copy of the one cert-manager issues in
+# the ktiro namespace (the client's own key and certificate, and the database
+# CA's certificate, never its key), refreshed as this set reconciles; the
+# server re-reads the files for each new connection. Substrate assumes an
+# owner role to migrate and a read/write role to serve. Both are the login
+# itself, which owns the database, so there are no group roles and no grants
+# to run first.
+#
+# Snapshots go to the cloud's object store: a bucket the API server reaches as
+# its own Workload Identity principal, with transfers made as a service
+# account it impersonates (modules/google creates both). atelet gets neither.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-substrate
+  namespace: ktiro
+  annotations:
+    # longer than the releases' own timeouts, one after another
+    fluxcd.controlplane.io/reconcileTimeout: 25m
+spec:
+  dependsOn:
+    # the certificate controller, which signs these pods' certificates
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-substrate-podcert
+      namespace: ktiro
+      ready: true
+    # the database and its client certificates
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-database
+      namespace: ktiro
+      ready: true
+  wait: true
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: substrate
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    << if eq `${KTIRO_RUNTIME_SUBJECT:=}` "" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_SUBJECT (modules/google publishes it)" >><< end >>
+    << if eq "${KTIRO_DATABASE_PROVIDER:=none}" "none" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs a database (KTIRO_DATABASE_PROVIDER)" >><< end >>
+    << $issuer := "${KTIRO_RUNTIME_TOKEN_ISSUER:=}" >>
+    << $bucket := "${KTIRO_RUNTIME_SNAPSHOT_BUCKET:=}" >>
+    << $transfer := "${KTIRO_RUNTIME_SNAPSHOT_SERVICE_ACCOUNT:=}" >>
+    << if or (eq $issuer "") (eq $bucket "") (eq $transfer "") >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_TOKEN_ISSUER, KTIRO_RUNTIME_SNAPSHOT_BUCKET and KTIRO_RUNTIME_SNAPSHOT_SERVICE_ACCOUNT (modules/google publishes them)" >><< end >>
+    << $registry := splitList "/" "${CONTAINER_REGISTRY}" >>
+    << $repository := printf "%s/images/ghcr.io/kagent-dev/substrate" (rest $registry | join "/") >>
+    ---
+    # the client certificate cert-manager issues for the login substrate
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: ktiro-database-substrate
+      namespace: ate-system
+      annotations:
+        fluxcd.controlplane.io/copyFrom: ktiro/ktiro-database-substrate
+    type: kubernetes.io/tls
+    ---
+    # no credential in it: the login is the certificate mounted at these paths
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: substrate-postgres
+      namespace: ate-system
+    stringData:
+      connectionString: "postgres://substrate@${KTIRO_DATABASE_HOST:=ktiro-db-rw.ktiro.svc}:${KTIRO_DATABASE_PORT:=5432}/substrate?sslmode=${KTIRO_DATABASE_SSLMODE:=verify-full}&sslrootcert=/run/ktiro-database/ca.crt&sslcert=/run/ktiro-database/tls.crt&sslkey=/run/ktiro-database/tls.key"
+    ---
+    # Whose service account tokens the API server accepts: this cluster's,
+    # minted for it. The chart mounts this ConfigMap and never creates it.
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: ate-api-authentication
+      namespace: ate-system
+    data:
+      authentication.yaml: |
+        jwtProviders:
+          - name: kubernetes
+            issuer: << $issuer >>
+            audiences:
+              - api.ate-system.svc
+    << range $chart := list "substrate-crds" "substrate-atelet" "substrate" >>
+    ---
+    apiVersion: source.toolkit.fluxcd.io/v1
+    kind: OCIRepository
+    metadata:
+      name: << $chart >>
+      namespace: ate-system
+    spec:
+      interval: 1h
+      url: oci://${PLATFORM_REGISTRY}/charts/<< $chart >>
+      provider: "${OCI_PROVIDER:=gcp}"
+      ref:
+        tag: << inputs.tag >>
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          # single-quoted, literal issuer and \z: see resourceset-agentgateway.yaml
+          - issuer: '^https://token\.actions\.githubusercontent\.com\z'
+            subject: '${KTIRO_RUNTIME_SUBJECT:=}'
+    << end >>
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: substrate-crds
+      namespace: ate-system
+    spec:
+      interval: 30m
+      timeout: 5m
+      chartRef:
+        kind: OCIRepository
+        name: substrate-crds
+        namespace: ate-system
+      install:
+        crds: CreateReplace
+      upgrade:
+        crds: CreateReplace
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: substrate-atelet
+      namespace: ate-system
+    spec:
+      interval: 30m
+      timeout: 10m
+      dependsOn:
+        - name: substrate-crds
+      chartRef:
+        kind: OCIRepository
+        name: substrate-atelet
+        namespace: ate-system
+      values:
+        image:
+          registry: << first $registry >>
+          repository: << $repository >>
+        # the same gates and store as the control plane's release below
+        preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]
+        objectStore:
+          backend: gcs
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: substrate
+      namespace: ate-system
+    spec:
+      interval: 30m
+      timeout: 10m
+      dependsOn:
+        - name: substrate-crds
+        - name: substrate-atelet
+      chartRef:
+        kind: OCIRepository
+        name: substrate
+        namespace: ate-system
+      values:
+        image:
+          registry: << first $registry >>
+          repository: << $repository >>
+        # kagent needs both gates (its helm/README)
+        preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]
+        postgres:
+          ownerConnectionStringSecretRef:
+            name: substrate-postgres
+            key: connectionString
+          readWriteConnectionStringSecretRef:
+            name: substrate-postgres
+            key: connectionString
+          ownerRole: substrate
+          readWriteRole: substrate
+        # its own release, above
+        atelet:
+          enabled: false
+          storageBackend: gcs
+        # snapshots go to the bucket, not the bundled store
+        rustfs:
+          enabled: false
+        objectStorePlugin:
+          transferServiceAccount: << $transfer >>
+        ateApi:
+          snapshotLocation: gs://<< $bucket >>/
+          authorization:
+            # kagent's controller creates an atespace per namespace, which
+            # needs a global owner; ate-client is the chart's default, what
+            # kubectl-ate acts as
+            bootstrapOwners:
+              - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+              - system:serviceaccount:ate-system:ate-client
+        atenetRouter:
+          # nothing else may call an actor
+          ingressAllowedSPIFFEIDs:
+            - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+      postRenderers:
+        - kustomize:
+            images:
+              # The chart pins agentgateway by tag and digest in one value.
+              # Renaming it keeps both, so the pin stays the chart's own.
+              - name: cr.agentgateway.dev/agentgateway
+                newName: ${CONTAINER_REGISTRY}/images/cr.agentgateway.dev/agentgateway
+            patches:
+              # The chart has no value to mount a client certificate the
+              # Substrate signer did not issue.
+              - target:
+                  kind: Deployment
+                  name: ate-api-server
+                patch: |
+                  apiVersion: apps/v1
+                  kind: Deployment
+                  metadata:
+                    name: ate-api-server
+                  spec:
+                    template:
+                      spec:
+                        containers:
+                          - name: ate-api-server
+                            volumeMounts:
+                              - name: ktiro-database
+                                mountPath: /run/ktiro-database
+                                readOnly: true
+                        volumes:
+                          - name: ktiro-database
+                            secret:
+                              secretName: ktiro-database-substrate
+              # The egress proxy wants the actor CA's certificate alone, in a
+              # Secret only Substrate's installer makes. The pool Secret
+              # already holds it, so project that one key and leave the pool
+              # and its private key out of the pod.
+              - target:
+                  kind: Deployment
+                  name: atenet-egress
+                patch: |
+                  apiVersion: apps/v1
+                  kind: Deployment
+                  metadata:
+                    name: atenet-egress
+                  spec:
+                    template:
+                      spec:
+                        volumes:
+                          - name: actor-id-ca-certs
+                            secret:
+                              secretName: actor-id-ca-pool
+                              items:
+                                - key: tls.crt
+                                  path: ca.crt
+    << end >>

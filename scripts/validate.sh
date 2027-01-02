@@ -17,8 +17,9 @@
 #   4. kubeconform the results against Flux + flux-operator + CRD schemas
 #      (the toolchain's kubeconform.sh)
 #   5. render every HelmRelease's chart from this repository's mirror
-#      (charts/<entry>/vendor) with the release's values, kubeconform the
-#      output, and check that every image it names comes from the mirror
+#      (charts/<entry>/vendor) with the release's values and post-renderers,
+#      kubeconform the output, and check that every image it names is one the
+#      mirror publishes
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -128,10 +129,53 @@ KUBECONFORM_SCHEMAS="$ROOT/tests/schemas" KUBECONFORM_SKIP="" "$HELPERS/kubeconf
 # vendored in this repository's mirror, at the version each release installs,
 # so every release renders offline here: the chart's own values schema
 # decides the values, kubeconform checks the output (the CRD charts' CRDs
-# too), and every image it names must come from the mirror, never upstream.
+# too), and every image it names must be one the mirror has locked, at that
+# tag or digest, never upstream's.
 echo ">> chart renders"
+
+# Every reference the mirror publishes, below <registry>/images/, in the forms
+# a chart may name it: by tag, by digest, or by both.
+LOCKED="$BUILD/locked-images"
+for lock in "$ROOT"/charts/*/images.lock.yaml; do
+  yq '.images[] | [.targets.google, .digest] | join(" ")' "$lock"
+done | while read -r target digest; do
+  ref="${target#*/images/}"
+  printf '%s\n' "$ref" "$ref@$digest" "${ref%:*}@$digest"
+done | sort -u > "$LOCKED"
+
+# The images a rendered chart runs: its containers', a WorkerPool's worker,
+# and the agent harnesses kagent's controller reads from its configuration
+# (release, beside them, is a version).
+chart_images() { # chart_images <rendered-file>
+  {
+    yq -N '.. | select(tag == "!!map") | (.image, .workerImage) | select(tag == "!!str")' "$1"
+    yq -N 'select(.kind == "ConfigMap") | .data["controller.yaml"] | select(tag == "!!str") | from_yaml | .harnessImages // {} | del(.release) | .[]' "$1"
+  } | grep -v '^$' | sort -u
+}
+
+# Apply a HelmRelease's post-renderers the way helm-controller does: each
+# kustomize block is a kustomization over the chart's output, so a patch whose
+# target the chart no longer renders, or renders differently, fails here.
+post_render() { # post_render <hr-file> <ns> <name> <rendered-file>
+  local work count i
+  count="$(NS="$2" NAME="$3" yq -N 'select(.kind == "HelmRelease" and .metadata.namespace == strenv(NS) and .metadata.name == strenv(NAME)) | .spec.postRenderers // [] | length' "$1")"
+  for ((i = 0; i < count; i++)); do
+    work="$(mktemp -d "$BUILD/post-render.XXXXXX")"
+    cp "$4" "$work/chart.yaml"
+    NS="$2" NAME="$3" I="$i" yq -N 'select(.kind == "HelmRelease" and .metadata.namespace == strenv(NS) and .metadata.name == strenv(NAME)) | .spec.postRenderers[env(I)].kustomize | .resources = ["chart.yaml"]' "$1" \
+      > "$work/kustomization.yaml"
+    while read -r kind target; do
+      [[ -n "$kind" ]] || continue
+      KIND="$kind" TARGET="$target" yq -e -N 'select(.kind == strenv(KIND) and .metadata.name == strenv(TARGET)) | .kind' "$4" >/dev/null 2>&1 \
+        || { echo "$2/$3: post-renderer patches $kind/$target, which the chart does not render" >&2; return 1; }
+    done < <(yq -N '.patches // [] | .[].target | [.kind, .name] | join(" ")' "$work/kustomization.yaml")
+    kustomize build "$work" > "$4"
+    rm -r "$work"
+  done
+}
+
 check_charts() { # check_charts <pass-dir>
-  local dir="$1" file ns name ref entry chart out images stray
+  local dir="$1" file ns name ref entry chart out image
   for file in "$dir"/deploy.yaml "$dir"/rendered-*.yaml; do
     while read -r ns name ref; do
       [[ -n "$name" ]] || continue
@@ -146,9 +190,14 @@ check_charts() { # check_charts <pass-dir>
       helm template "$name" "$ROOT/charts/$entry/vendor/$chart" --namespace "$ns" --include-crds \
         -f "$dir/values-$name.yaml" > "$out" \
         || { echo "$file: HelmRelease $ns/$name: values rejected by charts/$entry" >&2; return 1; }
-      images="$(yq '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' "$out" | sort -u)"
-      stray="$(grep -v "^$CONTAINER_REGISTRY/images/" <<< "$images" | grep -v '^$' || true)"
-      [[ -z "$stray" ]] || { echo "$ns/$name pulls from outside the mirror:" >&2; echo "$stray" >&2; return 1; }
+      post_render "$file" "$ns" "$name" "$out" || return 1
+      while read -r image; do
+        [[ -n "$image" ]] || continue
+        if [[ "$image" != "$CONTAINER_REGISTRY/images/"* ]] || ! grep -qxF "${image#"$CONTAINER_REGISTRY/images/"}" "$LOCKED"; then
+          echo "$ns/$name runs an image the mirror does not publish: $image" >&2
+          return 1
+        fi
+      done < <(chart_images "$out")
     done < <(yq -N 'select(.kind == "HelmRelease") | [.metadata.namespace, .metadata.name, .spec.chartRef.name] | join(" ")' "$file")
   done
 }
@@ -166,9 +215,20 @@ shopt -s nullglob
 helm_out=("$BUILD"/*/helm-*.yaml)
 shopt -u nullglob
 [[ ${#helm_out[@]} -gt 0 ]] || { echo "no HelmRelease rendered in any pass" >&2; exit 1; }
-# The CRD charts' CustomResourceDefinitions themselves have no schema to check
-# against (the toolchain's default skip); everything else they and the
-# controller charts render is checked.
-KUBECONFORM_SCHEMAS="$ROOT/tests/schemas" "$HELPERS/kubeconform.sh" "${helm_out[@]}"
+# The charts' own custom resources (kagent's, Substrate's) are checked against
+# the CRDs their sibling charts just rendered, so a schema here is always the
+# mirrored version's. The CustomResourceDefinitions themselves have no schema to
+# check against (the toolchain's default skip); everything else is checked.
+SCHEMAS="$BUILD/schemas"
+mkdir -p "$SCHEMAS"
+cp "$ROOT"/tests/schemas/*.json "$SCHEMAS/"
+for crds in "$BUILD"/google-keyless-runtime/helm-*-crds.yaml; do
+  while read -r kind group version; do
+    KIND="$kind" GROUP="$group" VERSION="$version" yq -N -o=json \
+      'select(.kind == "CustomResourceDefinition" and .spec.names.kind == strenv(KIND) and .spec.group == strenv(GROUP)) | .spec.versions[] | select(.name == strenv(VERSION)) | .schema.openAPIV3Schema' \
+      "$crds" > "$SCHEMAS/$(tr '[:upper:]' '[:lower:]' <<< "$kind")-$group-$version.json"
+  done < <(yq -N 'select(.kind == "CustomResourceDefinition") | .spec.names.kind as $kind | .spec.group as $group | .spec.versions[] | [$kind, $group, .name] | join(" ")' "$crds")
+done
+KUBECONFORM_SCHEMAS="$SCHEMAS" "$HELPERS/kubeconform.sh" "${helm_out[@]}"
 
 echo ">> validation clean"

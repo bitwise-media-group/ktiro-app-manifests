@@ -61,9 +61,10 @@ manifests/                     <- the image root (patchy build packages it)
   common/                      cloud-neutral: the namespace, the server, its route, the image policy
   google/                      + ../common and the GKE health check
   components/database-cnpg/    the optional CloudNativePG cluster, inert unless KTIRO_DATABASE_PROVIDER=cnpg
-  components/agent-runtime/    agentgateway (Substrate and kagent next), inert unless KTIRO_AGENT_RUNTIME=enabled
+  components/agent-runtime/    agentgateway, Substrate and kagent, inert unless KTIRO_AGENT_RUNTIME=enabled
 modules/google                 the installer: one module call against a cluster's application_target
 charts/<entry>/                the agent runtime mirror (patchy mirror): kagent, Substrate, agentgateway
+images/runtime-bootstrap/      the script in the runtime's bootstrap image (Dockerfile.runtime-bootstrap)
 scripts/validate.sh, tests/    the render + schema harness (make test)
 patchy.yaml, .github/workflows the release pipeline (patchy build: edge builds, promoted releases; patchy
                                mirror: the charts and their images, signed on every push to main)
@@ -77,6 +78,10 @@ provenance-verified and scanned by `patchy mirror`, as flux-containers does for 
 the signer: the release workflow's `mirror` job signs every chart and image as this repository's `release.yaml` on
 `main`, and the namespaces ktiro installs them into verify that identity rather than the platform's. The
 [chart pages](docs/charts/index.md) on the docs site list each pin, image and accepted finding.
+
+One image is built here instead of mirrored: `images/ktiro-runtime-bootstrap`, a one-time Job that creates the signing
+pools Substrate's charts mount. It is Substrate's own `kubectl-ate`, fetched by checksum from the release the charts are
+mirrored at, and a short script.
 
 Renovate opens a pull request when an upstream chart moves, one per lockstep group, and `patchy mirror upgrade`
 regenerates everything derived from the pin in it. `PR Validate` re-derives each changed entry and demands byte-identity
@@ -92,8 +97,9 @@ module "ktiro" {
 }
 ```
 
-[modules/google](modules/google/README.md) documents the optional `encryption`, `tenants` and `database` inputs, and
-[database-cnpg](manifests/components/database-cnpg/README.md) the in-cluster database.
+[modules/google](modules/google/README.md) documents the optional `encryption`, `tenants`, `database` and
+`agent_runtime` inputs, [database-cnpg](manifests/components/database-cnpg/README.md) the in-cluster database, and
+[agent-runtime](manifests/components/agent-runtime/README.md) the agent runtime.
 
 ## Working here
 

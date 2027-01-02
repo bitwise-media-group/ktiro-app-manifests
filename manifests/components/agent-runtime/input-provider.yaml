@@ -12,6 +12,9 @@
 # Gateway API versions it supports, kagent's Agent API is v1alpha3, and
 # Substrate moves with kagent. Moving a minor is a reviewed release of this
 # repository, not a seed override, so the ranges are not variables.
+# The mirror's own versionConstraint is wider (charts/*/manifest.yaml): a new
+# minor can be mirrored without any cluster installing it until its range
+# here moves.
 #
 # The providers exist whether or not the runtime is on
 # (KTIRO_AGENT_RUNTIME): the ResourceSets that read them render nothing
@@ -45,7 +48,7 @@ spec:
   type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
   url: oci://${PLATFORM_REGISTRY}/charts/substrate
   filter:
-    semver: "<1.1.0 >=1.0.0"
+    semver: "<1.2.0 >=1.1.0"
     limit: 1
 ---
 apiVersion: fluxcd.controlplane.io/v1
@@ -59,5 +62,23 @@ spec:
   type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
   url: oci://${PLATFORM_REGISTRY}/charts/kagent
   filter:
-    semver: "<1.1.0 >=1.0.0"
+    semver: "<1.2.0 >=1.1.1"
+    limit: 1
+---
+# The bootstrap image (Dockerfile.runtime-bootstrap), which `patchy build`
+# publishes beside the manifests artifact with the same edge tags: the same
+# channel and filter as ../../common/input-provider.yaml.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: ktiro-runtime-bootstrap
+  namespace: ktiro
+  annotations:
+    fluxcd.controlplane.io/reconcileEvery: 30m
+spec:
+  type: "${ARTIFACT_TAG_PROVIDER:=GARArtifactTag}"
+  url: oci://${PLATFORM_REGISTRY}/images/ktiro-runtime-bootstrap
+  filter:
+    semver: "<1.0.0-0 >=0.0.0-0"
+    includeTag: "^[0-9]+[.][0-9]+[.][0-9]+-edge[.][0-9]{14}[.]g[0-9a-f]{7,40}"
     limit: 1

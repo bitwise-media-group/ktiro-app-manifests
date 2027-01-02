@@ -1,0 +1,92 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# Substrate's pod certificate controller, in its own namespace: it signs the
+# PodCertificateRequests of every other runtime pod, Substrate's and kagent's,
+# and publishes the ClusterTrustBundles they verify each other with. So it is
+# a set of its own, which the Substrate and kagent sets wait for.
+#
+# The chart comes from this repository's mirror and is verified against its
+# release workflow (KTIRO_RUNTIME_SUBJECT), as resourceset-agentgateway.yaml
+# explains; so do its images.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: ktiro-substrate-podcert
+  namespace: ktiro
+  annotations:
+    # longer than the release's own timeout
+    fluxcd.controlplane.io/reconcileTimeout: 10m
+spec:
+  # It mounts the pools the bootstrap Job creates.
+  dependsOn:
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSet
+      name: ktiro-substrate-bootstrap
+      namespace: ktiro
+      ready: true
+  wait: true
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: substrate
+  resourcesTemplate: |
+    << if eq "${KTIRO_AGENT_RUNTIME:=none}" "enabled" >>
+    << if eq `${KTIRO_RUNTIME_SUBJECT:=}` "" >><< fail "KTIRO_AGENT_RUNTIME=enabled needs KTIRO_RUNTIME_SUBJECT (modules/google publishes it)" >><< end >>
+    << $registry := splitList "/" "${CONTAINER_REGISTRY}" >>
+    ---
+    apiVersion: source.toolkit.fluxcd.io/v1
+    kind: OCIRepository
+    metadata:
+      name: substrate-podcert
+      namespace: podcertificate-controller-system
+    spec:
+      interval: 1h
+      url: oci://${PLATFORM_REGISTRY}/charts/substrate-podcert
+      provider: "${OCI_PROVIDER:=gcp}"
+      ref:
+        tag: << inputs.tag >>
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          # single-quoted, literal issuer and \z: see resourceset-agentgateway.yaml
+          - issuer: '^https://token\.actions\.githubusercontent\.com\z'
+            subject: '${KTIRO_RUNTIME_SUBJECT:=}'
+    ---
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: substrate-podcert
+      namespace: podcertificate-controller-system
+    spec:
+      interval: 30m
+      timeout: 5m
+      chartRef:
+        kind: OCIRepository
+        name: substrate-podcert
+        namespace: podcertificate-controller-system
+      values:
+        # The chart takes the registry host apart from the path, and refuses a
+        # path in the first.
+        image:
+          registry: << first $registry >>
+          repository: << rest $registry | join "/" >>/images/ghcr.io/kagent-dev/substrate
+      postRenderers:
+        - kustomize:
+            patches:
+              # Restricted Pod Security requires a seccomp profile, which the
+              # chart has no value for.
+              - target:
+                  kind: Deployment
+                  name: podcertificate-controller
+                patch: |
+                  apiVersion: apps/v1
+                  kind: Deployment
+                  metadata:
+                    name: podcertificate-controller
+                  spec:
+                    template:
+                      spec:
+                        securityContext:
+                          seccompProfile:
+                            type: RuntimeDefault
+    << end >>

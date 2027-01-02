@@ -12,3 +12,7 @@ resources:
   - input-provider.yaml
   - resourceset.yaml
   - resourceset-agentgateway.yaml
+  - resourceset-substrate-bootstrap.yaml
+  - resourceset-substrate-podcert.yaml
+  - resourceset-substrate.yaml
+  - resourceset-kagent.yaml

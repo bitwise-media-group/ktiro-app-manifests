@@ -115,7 +115,8 @@ seed variables of the same names:
 **kagent and Substrate** log in the same way, as `kagent` and `substrate`, with the certificate Secrets
 `ktiro-database-kagent` and `ktiro-database-substrate`. They run in their own namespaces, so the agent runtime copies
 each Secret whole into its client's namespace: the client's own key and certificate, and the CA's certificate, never the
-CA's key. That copy is the agent runtime's (`../agent-runtime`), as are the group roles and grants their schemas need.
+CA's key. That copy is the agent runtime's (`../agent-runtime`). Each login owns its database and serves as both of the
+roles its component asks for, so there are no group roles and no grants.
 
 ## Operating it
 
