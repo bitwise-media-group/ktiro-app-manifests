@@ -8,6 +8,7 @@ site/**
 .venv/**
 charts/**/vendor/**
 charts/**/rendered/**
+charts/**/security/**
 charts/**/images.lock.yaml
 charts/**/images.extra.yaml
 **/allowlist.yaml
