@@ -229,3 +229,42 @@ variable "database" {
     error_message = "database.instances sizes the CNPG cluster: it needs database.provider cnpg."
   }
 }
+
+variable "agent_runtime" {
+  description = <<-EOT
+    Turns on the agent runtime (ktiro ADR 0010; the manifests' agent-runtime component): agentgateway, Agent Substrate
+    and kagent, published to the manifests as KTIRO_AGENT_RUNTIME and the KTIRO_RUNTIME_* keys. Null, the default,
+    creates and publishes nothing. It needs a database, cluster.location (the issuer of the cluster's service account
+    tokens names it) and Kubernetes 1.37 or later.
+      - snapshots: the bucket Substrate keeps sandbox snapshots in. location is the bucket's location; bucket its name,
+        null meaning <cluster.project>-<cluster.name>-ktiro-snapshots; service_account the account ID of the Google
+        service account transfers run as, which must differ between clusters that share a project.
+      - grant_registry_read: grants atelet, which pulls the agents' images, roles/artifactregistry.reader on the
+        platform registry's repository. Set it to false where this configuration may not change that repository's IAM,
+        and have its owner grant the role to workload_members.atelet instead: no agent starts without it.
+  EOT
+  type = object({
+    snapshots = object({
+      location        = string
+      bucket          = optional(string)
+      service_account = optional(string, "ktiro-snapshots")
+    })
+    grant_registry_read = optional(bool, true)
+  })
+  default = null
+
+  validation {
+    condition     = var.agent_runtime == null || var.database.provider != "none"
+    error_message = "agent_runtime needs a database for kagent and Substrate: set database.provider."
+  }
+
+  validation {
+    condition     = var.agent_runtime == null || var.cluster.location != null
+    error_message = "agent_runtime needs cluster.location, which the cluster's token issuer names: upgrade terraform-google-gke-flux to a release whose application_target carries it."
+  }
+
+  validation {
+    condition     = var.agent_runtime == null ? true : can(regex("^[a-z]([a-z0-9-]{4,28}[a-z0-9])$", var.agent_runtime.snapshots.service_account))
+    error_message = "agent_runtime.snapshots.service_account must be a service account ID: 6 to 30 lowercase letters, digits and hyphens, starting with a letter."
+  }
+}

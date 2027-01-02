@@ -2,11 +2,12 @@
 
 Installs the ktiro prototype onto a [terraform-google-gke-flux] cluster as a self-contained application, through that
 repo's `modules/application`: the seed (`application-ktiro`), the `ktiro-vars` ConfigMap and the pre-created `ktiro`
-namespace. By default ktiro holds no cloud identity and no state, so there is nothing else to create. Two optional
-inputs add it: `encryption` (a Cloud KMS key per tenant) and `database` (the in-cluster database's seed keys and an
-optional backup bucket). Every grant either makes is a direct [Workload Identity Federation] grant to
-a Kubernetes service account's principal, on the one resource it needs; there is no Google service account and no
-`iam.gke.io/gcp-service-account` annotation.
+namespace. By default ktiro holds no cloud identity and no state, so there is nothing else to create. Three optional
+inputs add it: `encryption` (a Cloud KMS key per tenant), `database` (the in-cluster database's seed keys and an
+optional backup bucket) and `agent_runtime` (the snapshot bucket and the runtime's seed keys). Workloads are granted
+roles as their own [Workload Identity Federation] principals, each on the one resource it needs, with no
+`iam.gke.io/gcp-service-account` annotation. The only Google service account is the one `agent_runtime` creates for
+snapshot transfers, which has no key.
 
 ```hcl
 module "ktiro" {
@@ -30,8 +31,9 @@ on demo data only.
 | `encryption`              | `null` (off)                                          | the KMS key ring for the tenant keys                     |
 | `tenants`                 | `{}`                                                  | one KMS key per tenant slug (needs `encryption`)         |
 | `database`                | `{ provider = "none" }`                               | the database: provider, CNPG instances, backup bucket    |
+| `agent_runtime`           | `null` (off)                                          | kagent, Substrate and agentgateway, and their snapshots  |
 
-Outputs: `release`, `vars`, `host`, `seed_depends_on`, `key_uris`, `workload_members`, `secrets` and `backup_bucket`.
+Outputs: `release`, `vars`, `host`, `seed_depends_on`, `key_uris`, `workload_members`, `backup_bucket` and `snapshots`.
 
 ## Encryption
 
@@ -86,6 +88,35 @@ after which a lifecycle rule removes it. No rule deletes live objects by age. Th
 `ktiro/ktiro-db`, gets `roles/storage.objectUser` and `roles/storage.legacyBucketReader` (the bucket-exists check) on
 the bucket alone.
 
+## Agent runtime
+
+`agent_runtime` turns on the manifests' [agent-runtime component]: agentgateway, Agent Substrate and kagent.
+
+```hcl
+module "ktiro" {
+  source = "git::https://github.com/bitwise-media-group/ktiro-app-manifests.git//modules/google?ref=<sha>"
+
+  cluster       = module.cluster.application_target
+  database      = { provider = "cnpg" }
+  agent_runtime = { snapshots = { location = "europe-west2" } }
+}
+```
+
+It needs a `database`, Kubernetes 1.37 or later, and an `application_target` that carries `location`. It publishes
+`KTIRO_AGENT_RUNTIME` and every `KTIRO_RUNTIME_*` key the component requires, and creates what Substrate keeps sandbox
+snapshots with:
+
+- a private bucket, `<project>-<cluster name>-ktiro-snapshots` unless `snapshots.bucket` names it. Terraform never
+  force-destroys it, and no rule expires a live object, because that would strand a suspended session;
+- the service account `ktiro-snapshots`, which has no key. Substrate's API server, `ate-system/ate-api-server`,
+  impersonates it for each transfer on a token narrowed to one actor's objects. Name it with
+  `snapshots.service_account` when two clusters share a project;
+- `roles/storage.objectAdmin` and `roles/storage.bucketViewer` on that bucket for those two, and for nothing else;
+- `roles/artifactregistry.reader` on the platform registry's repository for `ate-system/atelet`, which pulls the agents'
+  images itself. Where this configuration may not change that repository's IAM, set `grant_registry_read = false` and
+  have its owner grant the role to `workload_members.atelet`: no agent starts without it.
+
+[agent-runtime component]: ../../manifests/components/agent-runtime/README.md
 [ADR 0004]: https://github.com/bitwise-media-group/ktiro/blob/main/docs/adr/0004-postgresql-runtime-state-minimal-crds.md
 [ADR 0006]: https://github.com/bitwise-media-group/ktiro/blob/main/docs/adr/0006-application-level-envelope-encryption.md
 [Workload Identity Federation]: https://cloud.google.com/kubernetes-engine/docs/concepts/workload-identity
@@ -116,19 +147,26 @@ the bucket alone.
 
 | Name | Type |
 | ---- | ---- |
+| [google_artifact_registry_repository_iam_member.atelet](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
 | [google_kms_crypto_key.tenant](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key) | resource |
 | [google_kms_crypto_key_iam_member.encrypter_decrypter](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_kms_crypto_key_iam_member.version_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_kms_key_ring.main](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_key_ring) | resource |
+| [google_service_account.snapshots](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
+| [google_service_account_iam_member.snapshots_token_creator](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
 | [google_storage_bucket.backups](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
+| [google_storage_bucket.snapshots](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
 | [google_storage_bucket_iam_member.backups](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
 | [google_storage_bucket_iam_member.backups_bucket_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
+| [google_storage_bucket_iam_member.snapshots](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
+| [google_storage_bucket_iam_member.snapshots_bucket_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | cluster | The cluster to install ktiro onto: pass terraform-google-gke-flux's application\_target output verbatim (through<br/>terraform\_remote\_state or any other channel). It is handed to that repo's modules/application unchanged, and<br/>supplies the platform registry the image is published beneath (oci://<platform\_registry>/manifests/ktiro) and the<br/>signing mode (keyless clusters verify the image against signed\_identity\_subject, KMS-keyed clusters against the<br/>cosign-pub Secret). | <pre>object({<br/>    name              = string<br/>    namespace         = string<br/>    platform_registry = string<br/>    tree              = string<br/>    issuer            = optional(string)<br/>    keyed             = bool<br/>    project           = string<br/>    project_number    = string<br/>    workload_pool     = string<br/>    secret_prefix     = string<br/><br/>    location             = optional(string)<br/>    node_locations       = optional(set(string), [])<br/>    node_service_account = optional(string)<br/>  })</pre> | n/a | yes |
+| agent\_runtime | Turns on the agent runtime (ktiro ADR 0010; the manifests' agent-runtime component): agentgateway, Agent Substrate<br/>and kagent, published to the manifests as KTIRO\_AGENT\_RUNTIME and the KTIRO\_RUNTIME\_* keys. Null, the default,<br/>creates and publishes nothing. It needs a database, cluster.location (the issuer of the cluster's service account<br/>tokens names it) and Kubernetes 1.37 or later.<br/>  - snapshots: the bucket Substrate keeps sandbox snapshots in. location is the bucket's location; bucket its name,<br/>    null meaning <cluster.project>-<cluster.name>-ktiro-snapshots; service\_account the account ID of the Google<br/>    service account transfers run as, which must differ between clusters that share a project.<br/>  - grant\_registry\_read: grants atelet, which pulls the agents' images, roles/artifactregistry.reader on the<br/>    platform registry's repository. Set it to false where this configuration may not change that repository's IAM,<br/>    and have its owner grant the role to workload\_members.atelet instead: no agent starts without it. | <pre>object({<br/>    snapshots = object({<br/>      location        = string<br/>      bucket          = optional(string)<br/>      service_account = optional(string, "ktiro-snapshots")<br/>    })<br/>    grant_registry_read = optional(bool, true)<br/>  })</pre> | `null` | no |
 | database | ktiro's database (docs/adr/0004), published to the manifests as KTIRO\_DATABASE\_* keys in ktiro-vars (extra\_vars<br/>cannot set KTIRO\_* keys). The default, provider none, creates and publishes nothing, so callers without a database<br/>plan no change; every other KTIRO\_DATABASE\_* key keeps the default the manifests carry.<br/>  - provider: none (no database) or cnpg (the in-cluster CloudNativePG cluster of the manifests' database-cnpg<br/>    component; the cluster must elect the cloudnative-pg and cert-manager platform components, which the seed<br/>    then depends on). Anything but none publishes KTIRO\_DATABASE\_PROVIDER. Its logins are client certificates<br/>    issued in-cluster, so nothing is created in Secret Manager.<br/>  - instances: CNPG instances (KTIRO\_DATABASE\_INSTANCES); null keeps the manifests' 3. 1 suits a dev cluster.<br/>  - backups: a backup bucket (KTIRO\_DATABASE\_BACKUP\_BUCKET) the CNPG cluster's ktiro/ktiro-db writes; null, no<br/>    backups. location is the bucket's location; bucket its name, null meaning<br/>    <cluster.project>-<cluster.name>-ktiro-db-backups. | <pre>object({<br/>    provider  = optional(string, "none")<br/>    instances = optional(number)<br/>    backups = optional(object({<br/>      location = string<br/>      bucket   = optional(string)<br/>    }))<br/>  })</pre> | `{}` | no |
 | encryption | Turns on ktiro's application-level encryption (docs/adr/0006): a Cloud KMS key ring holding one key per tenant<br/>(var.tenants), each usable by the ktiro server's Kubernetes service account ktiro/ktiro through a direct Workload<br/>Identity Federation grant on that key, and by nothing else. Null, the default, creates none of it, so callers that<br/>predate encryption plan no change. The project needs the Cloud KMS API enabled.<br/>  - location: the key ring's Cloud KMS location, a region (europe-west2) or multi-region (europe).<br/>  - project: the project the key ring lives in; null means cluster.project.<br/>  - key\_ring: the key ring's name. Cloud KMS never deletes a key ring, so the name is taken for good.<br/>  - rotation\_period: each key's automatic rotation period, whole seconds with an s suffix, at least a day<br/>    (86400s); 90 days by default. ktiro's rewrap job follows the rotation (internal/crypto).<br/>  - protection\_level: SOFTWARE or HSM. | <pre>object({<br/>    location         = string<br/>    project          = optional(string)<br/>    key_ring         = optional(string, "ktiro")<br/>    rotation_period  = optional(string, "7776000s")<br/>    protection_level = optional(string, "SOFTWARE")<br/>  })</pre> | `null` | no |
 | extra\_vars | Further ktiro-vars keys merged beside the ones this module owns. Keys must be SCREAMING\_SNAKE\_CASE and must not be<br/>one of this module's own keys (KTIRO\_*): set those through their own inputs. | `map(string)` | `{}` | no |
@@ -147,6 +185,7 @@ the bucket alone.
 | key\_uris | Each tenant's KEK as the gocloud.dev URI the Tenant resource's spec.kms.keyURI takes, keyed by slug:<br/>gcpkms://projects/<project>/locations/<location>/keyRings/<key\_ring>/cryptoKeys/tenant-<slug>. Empty without<br/>encryption. |
 | release | The seed release (application-ktiro) in the cluster's flux namespace, reconciled by every apply. |
 | seed\_depends\_on | The platform components the seed's Kustomization waits for: kyverno-policies, plus cloudnative-pg with database.provider cnpg. |
-| vars | The ktiro-vars ConfigMap contents: the host label, the image signing subject, any KTIRO\_DATABASE\_* keys database sets, plus extra\_vars. |
-| workload\_members | The direct Workload Identity Federation principal of each Kubernetes service account this module grants to, keyed<br/>by service account (all in namespace ktiro): ktiro (the tenant keys) with encryption, and ktiro-db (the backup<br/>bucket) with backups. No Google service account is involved,<br/>so no service account needs an iam.gke.io/gcp-service-account annotation. |
+| snapshots | Where Agent Substrate keeps sandbox snapshots: the bucket and the email of the service account transfers run as. Null without agent\_runtime. |
+| vars | The ktiro-vars ConfigMap contents: the host label, the image signing subject, any KTIRO\_DATABASE\_* keys database sets and KTIRO\_RUNTIME\_* keys agent\_runtime sets, plus extra\_vars. |
+| workload\_members | The direct Workload Identity Federation principal of each Kubernetes service account this module grants to, keyed<br/>by service account: in namespace ktiro, ktiro (the tenant keys) with encryption and ktiro-db (the backup bucket)<br/>with backups; in ate-system, ate-api-server (the snapshot bucket, and impersonating its transfer account) and<br/>atelet (the platform registry) with agent\_runtime. None needs an iam.gke.io/gcp-service-account annotation. |
 <!-- END_TF_DOCS -->

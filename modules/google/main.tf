@@ -17,9 +17,9 @@
 # runs on demo data only, so there is no dex client.
 #
 # By default ktiro holds no cloud identity and no state - the page is baked
-# into its image - and that is all. Two optional inputs give it both, each
+# into its image - and that is all. Three optional inputs give it both,
 # through direct Workload Identity Federation grants to a Kubernetes service
-# account's principal (local.members), never a Google service account:
+# account's principal (local.members):
 #
 #   - encryption and tenants (kms.tf): a Cloud KMS key per tenant, used by
 #     ktiro/ktiro.
@@ -27,6 +27,9 @@
 #     cluster's ktiro/ktiro-db, plus the KTIRO_DATABASE_* keys and the
 #     cloudnative-pg and cert-manager dependencies on the seed. Its logins are
 #     client certificates issued in-cluster, so there is no password to keep.
+#   - agent_runtime (runtime.tf): the snapshot bucket Agent Substrate writes,
+#     the one Google service account here, which its API server impersonates
+#     for transfers, and the KTIRO_RUNTIME_* keys.
 
 locals {
   # Direct Workload Identity Federation principals, by Kubernetes service
@@ -34,8 +37,10 @@ locals {
   # resource.
   wi_prefix = "principal://iam.googleapis.com/projects/${var.cluster.project_number}/locations/global/workloadIdentityPools/${var.cluster.workload_pool}/subject"
   members = {
-    ktiro    = "${local.wi_prefix}/ns/ktiro/sa/ktiro"
-    ktiro-db = "${local.wi_prefix}/ns/ktiro/sa/ktiro-db"
+    ktiro          = "${local.wi_prefix}/ns/ktiro/sa/ktiro"
+    ktiro-db       = "${local.wi_prefix}/ns/ktiro/sa/ktiro-db"
+    ate-api-server = "${local.wi_prefix}/ns/ate-system/sa/ate-api-server"
+    atelet         = "${local.wi_prefix}/ns/ate-system/sa/atelet"
   }
 
   seed_depends_on = toset(concat(["kyverno-policies"], local.cnpg ? ["cloudnative-pg", "cert-manager"] : []))
@@ -51,6 +56,7 @@ locals {
       KTIRO_IMAGE_SUBJECT = var.image_signed_identity_subject
     },
     local.database_vars,
+    local.runtime_vars,
   )
 }
 
