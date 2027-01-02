@@ -81,7 +81,5 @@ jobs:
       app-client-id: ${{ vars.RENOVATE_CLIENT_ID }}
       dry-run: ${{ inputs.dry-run || '' }}
       log-level: ${{ inputs.log-level || 'info' }}
-      # the allowlist tasks rebuild and rescan the bootstrap image
-      docker: true
     secrets:
       app-private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
