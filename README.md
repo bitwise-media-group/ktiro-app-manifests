@@ -64,6 +64,7 @@ manifests/                     <- the image root (patchy build packages it)
   components/agent-runtime/    agentgateway (Substrate and kagent next), inert unless KTIRO_AGENT_RUNTIME=enabled
 modules/google                 the installer: one module call against a cluster's application_target
 charts/<entry>/                the agent runtime mirror (patchy mirror): kagent, Substrate, agentgateway
+images/runtime-bootstrap/      the agent runtime's bootstrap script, built with Dockerfile.runtime-bootstrap
 scripts/validate.sh, tests/    the render + schema harness (make test)
 patchy.yaml, .github/workflows the release pipeline (patchy build: edge builds, promoted releases; patchy
                                mirror: the charts and their images, signed on every push to main)
@@ -77,6 +78,12 @@ provenance-verified and scanned by `patchy mirror`, as flux-containers does for 
 the signer: the release workflow's `mirror` job signs every chart and image as this repository's `release.yaml` on
 `main`, and the namespaces ktiro installs them into verify that identity rather than the platform's. The
 [chart pages](docs/charts/index.md) on the docs site list each pin, image and accepted finding.
+
+One image is built here rather than mirrored: `images/ktiro-runtime-bootstrap` (`Dockerfile.runtime-bootstrap`), the
+agent runtime's bootstrap Job. It carries Substrate's own `kubectl-ate`, built from the tagged source because Substrate
+publishes no image of it, to create the signing pools Substrate's charts expect, and it keeps the database trust kagent
+and Substrate log in with current (`images/runtime-bootstrap/bootstrap.sh`). `patchy build` publishes it with the
+manifests artifact, signed as the same `release.yaml` identity.
 
 Renovate opens a pull request when an upstream chart moves, one per lockstep group, and `patchy mirror upgrade`
 regenerates everything derived from the pin in it. `PR Validate` re-derives each changed entry and demands byte-identity

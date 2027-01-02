@@ -1,0 +1,81 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# ktiro-runtime-bootstrap: the agent runtime's bootstrap Job and CronJob
+# (images/runtime-bootstrap/bootstrap.sh says what it does). The image carries
+# that script, kubectl, and kubectl-ate: Agent Substrate's own CLI, whose
+# `admin make-ca-pool` and `make-jwt-pool` generate the signing pools in
+# Substrate's format, the same calls Substrate's installer makes. Substrate
+# publishes no image of it, so it is built here from the tagged source, with
+# the module's vendored dependencies (-mod=vendor: the build fetches nothing
+# beyond the checkout).
+#
+# patchy build publishes it from patchy.yaml (images/ktiro-runtime-bootstrap),
+# signed keylessly as this repository's release workflow, the identity the
+# agent runtime namespaces' image policy verifies. It lives at the root as a
+# Dockerfile.* because that is what the release workflow's patchy-publish step
+# sets up buildx and QEMU for.
+#
+# Runs as uid 65532 under readOnlyRootFilesystem: the script writes nothing
+# but kubectl's cache, under HOME, which the Job mounts as an emptyDir.
+
+# Cross-compiled on the build platform: pure Go, CGO off. Chainguard's Go
+# image (Go 1.27, git) over the Debian golang one for the same reason as
+# wolfi-base below: lint-docker's grype check gates on every base image,
+# build stages included, and Wolfi carries upstream fixes sooner. latest is
+# the only tag it publishes; the digest is the real pin (renovate bumps it).
+FROM --platform=$BUILDPLATFORM cgr.dev/chainguard/go:latest@sha256:21829afc023818562ed6eb50ece3f6f0e38f81a2a80bd6bd8c229251af6fb93d AS build
+
+# The Substrate release kubectl-ate comes from. Keep it on the minor the
+# substrate charts are mirrored at (charts/substrate*): the pool format is
+# read by that release's certificate controller and API server.
+# renovate: datasource=github-tags depName=kagent-dev/substrate
+ARG SUBSTRATE_VERSION=v1.0.1
+ARG TARGETOS
+ARG TARGETARCH
+
+WORKDIR /src
+RUN git clone --quiet --depth 1 --branch "${SUBSTRATE_VERSION}" https://github.com/kagent-dev/substrate.git . \
+  && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOFLAGS=-mod=vendor GOTOOLCHAIN=local \
+    go build -trimpath -ldflags='-s -w' -o /out/kubectl-ate ./cmd/kubectl-ate
+
+# kubectl, checked against the release's published sha256 before it leaves
+# this stage. Kept within one minor of the clusters' control plane (version
+# skew policy).
+# latest is the only tag wolfi-base publishes; the digest is the real pin
+# (renovate bumps it).
+FROM --platform=$BUILDPLATFORM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS fetch
+
+# ca-certificates-bundle ships in the base.
+# hadolint ignore=DL3018
+RUN apk add --no-cache curl
+
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+ARG KUBECTL_VERSION=v1.37.3
+ARG TARGETARCH
+
+# hadolint ignore=DL4006
+RUN base="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}" \
+  && curl -fsSL -o /kubectl "${base}/kubectl" \
+  && checksum="$(curl -fsSL "${base}/kubectl.sha256")" \
+  && echo "${checksum}" | grep -qE '^[0-9a-f]{64}$' \
+  && echo "${checksum}  /kubectl" | sha256sum -c - \
+  && chmod 0755 /kubectl
+
+# wolfi-base: busybox sh, sed and ca-certificates for the script, and the
+# nonroot user. Nothing runs in this stage, so the non-native platform needs
+# no emulation.
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7
+
+ARG VERSION=dev
+ARG COMMIT=unknown
+ENV KTIRO_RUNTIME_BOOTSTRAP_VERSION=$VERSION \
+    KTIRO_RUNTIME_BOOTSTRAP_COMMIT=$COMMIT \
+    HOME=/tmp
+
+COPY --from=fetch /kubectl /usr/local/bin/kubectl
+COPY --from=build /out/kubectl-ate /usr/local/bin/kubectl-ate
+COPY --chmod=0755 images/runtime-bootstrap/bootstrap.sh /usr/local/bin/ktiro-runtime-bootstrap
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/ktiro-runtime-bootstrap"]
