@@ -4,8 +4,9 @@
 # patchy's configuration for this repo, for both of its pipelines:
 #
 #   patchy build    packages manifests/ as the ktiro application's Flux OCI
-#                   artifact (build: below). The release workflow's
-#                   patchy-publish step publishes it.
+#                   artifact, and builds the agent runtime's bootstrap image
+#                   (Dockerfile.runtime-bootstrap) (build: below). The
+#                   release workflow's patchy-publish step publishes both.
 #   patchy mirror   mirrors the agent runtime ktiro deploys (kagent, Agent
 #                   Substrate, agentgateway): every charts/*/manifest.yaml is an
 #                   entry, vendored, digest-locked, provenance-verified, scanned
@@ -100,3 +101,16 @@ build:
       revision: "main@sha1:${GIT_COMMIT}"
       scan:
         enabled: false
+  images:
+    # The agent runtime's one-time bootstrap Job: Agent Substrate's signing
+    # pools (images/runtime-bootstrap/bootstrap.sh). The runtime component
+    # picks its newest edge build, as manifests/common does the ktiro image.
+    - name: runtime-bootstrap
+      repository: images/ktiro-runtime-bootstrap
+      dockerfile: Dockerfile.runtime-bootstrap
+      context: .
+      architectures: [amd64, arm64]
+      scan:
+        enabled: true
+        allowlist:
+          generate: true

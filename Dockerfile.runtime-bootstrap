@@ -1,0 +1,42 @@
+# Copyright 2026 BitWise Media Group Ltd
+# SPDX-License-Identifier: MIT
+
+# ktiro-runtime-bootstrap: the one-time Job that creates Agent Substrate's
+# signing pools (images/runtime-bootstrap/bootstrap.sh). It is Substrate's own
+# CLI, kubectl-ate, and a short script: Substrate attaches the binary to each
+# release but publishes no image of it.
+#
+# Nothing is compiled or installed here. Each binary is fetched by checksum,
+# from the release the substrate charts are mirrored at (charts/substrate*),
+# because that release's certificate controller and API server read the pools
+# it writes. Move the version and both checksums with those charts; the
+# checksums are the release's kubectl-ate-linux-<arch>.sha256 assets.
+#
+# patchy build publishes it from patchy.yaml (images/ktiro-runtime-bootstrap),
+# signed as this repository's release workflow, the identity the agent runtime
+# namespaces' image policy verifies. It lives at the root as a Dockerfile.*
+# because that is what the release workflow's patchy-publish step sets up
+# buildx and QEMU for.
+
+FROM scratch AS kubectl-ate-amd64
+ADD --checksum=sha256:f5b976de5fd81b217776a983a2481fdb3f1de3be1b049e0f8d6c8af4bb40b98b --chmod=0755 \
+  https://github.com/kagent-dev/substrate/releases/download/v1.1.0/kubectl-ate-linux-amd64 /kubectl-ate
+
+FROM scratch AS kubectl-ate-arm64
+ADD --checksum=sha256:746691824287578945f5764f03fec1be95c06f9d01b58830e0a214e1faacd84e --chmod=0755 \
+  https://github.com/kagent-dev/substrate/releases/download/v1.1.0/kubectl-ate-linux-arm64 /kubectl-ate
+
+# The build platform's own variable picks the stage above.
+ARG TARGETARCH
+# hadolint ignore=DL3006
+FROM kubectl-ate-${TARGETARCH} AS kubectl-ate
+
+# busybox sh for the script. latest is the only tag wolfi-base publishes; the
+# digest is the real pin (renovate bumps it).
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1
+
+COPY --from=kubectl-ate /kubectl-ate /usr/local/bin/kubectl-ate
+COPY --chmod=0755 images/runtime-bootstrap/bootstrap.sh /usr/local/bin/ktiro-runtime-bootstrap
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/ktiro-runtime-bootstrap"]
